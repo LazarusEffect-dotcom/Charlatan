@@ -1,0 +1,13 @@
+fastapi>=0.110,<1.0
+uvicorn[standard]>=0.27,<1.0
+numpy>=1.24
+torch>=2.1
+python-multipart>=0.0.9
+requests>=2.31
+
+# Optional Kaggle/Hugging Face dataset ingestion
+datasets>=2.18,<4.0
+tqdm>=4.66
+
+# Causal Transformer + built-in LoRA language-model training
+tokenizers>=0.15,<1.0

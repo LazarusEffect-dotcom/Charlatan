@@ -1,0 +1,2505 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Affective LLM Neural Studio & Real-World Training Platform</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              900: '#134e4a',
+            },
+            dark: {
+              950: '#070a12',
+              900: '#0d111e',
+              850: '#121829',
+              800: '#1a2238',
+              700: '#263152',
+            }
+          },
+          fontFamily: {
+            mono: ['JetBrains Mono', 'Fira Code', 'Consolas', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #070a12; }
+    ::-webkit-scrollbar-thumb { background: #263152; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #0d9488; }
+    .glow-cyan { box-shadow: 0 0 15px rgba(20, 184, 166, 0.25); }
+    .glow-amber { box-shadow: 0 0 15px rgba(245, 158, 11, 0.25); }
+    .glow-rose { box-shadow: 0 0 15px rgba(244, 63, 94, 0.25); }
+  </style>
+</head>
+<body class="bg-dark-950 text-slate-100 min-h-screen flex flex-col font-sans antialiased selection:bg-brand-500 selection:text-white">
+
+  <!-- TOP HEADER / SYSTEM STATUS BAR -->
+  <header class="border-b border-dark-700 bg-dark-900/90 backdrop-blur sticky top-0 z-50 px-5 py-3">
+    <div class="max-w-7xl mx-auto flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-9 h-9 rounded-lg bg-gradient-to-tr from-brand-600 to-indigo-600 flex items-center justify-center font-bold text-lg text-white shadow-lg glow-cyan">
+          Ψ
+        </div>
+        <div>
+          <div class="flex items-center space-x-2">
+            <h1 class="text-base font-bold tracking-tight text-white">Affective Neural Engine</h1>
+            <span class="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-semibold">
+              ● SSE SIMD SIMULATION
+            </span>
+            <span id="backend-status-pill" class="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/30 font-semibold flex items-center space-x-1">
+              <span class="animate-pulse">●</span> <span id="backend-status-text">CONNECTING...</span>
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">8-Receptor Dynamical ODE & Real-World Dataset Training</p>
+        </div>
+      </div>
+
+      <!-- Live Stance & Quick Actions -->
+      <div class="flex items-center space-x-3">
+        <div class="hidden md:flex items-center space-x-2 bg-dark-850 px-3 py-1.5 rounded-lg border border-dark-700 text-xs font-mono">
+          <span class="text-slate-400">Stance:</span>
+          <span id="header-stance-badge" class="font-semibold text-brand-400">CALM_HOMEOSTATIC</span>
+          <span class="text-slate-600">|</span>
+          <span class="text-slate-400">Temp:</span>
+          <span id="header-temp-val" class="text-amber-400 font-semibold">0.70</span>
+          <span class="text-slate-600">|</span>
+          <span class="text-slate-400">Step:</span>
+          <span id="header-step-counter" class="text-indigo-400 font-semibold">0</span>
+        </div>
+
+        <button onclick="resetHomeostasis()" class="px-3 py-1.5 text-xs font-medium bg-dark-800 hover:bg-dark-700 text-slate-200 border border-dark-700 hover:border-slate-500 rounded-lg transition-all flex items-center space-x-1.5">
+          <svg class="w-3.5 h-3.5 text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          <span>Reset Homeostasis</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- NAVIGATION TABS -->
+  <nav class="border-b border-dark-800 bg-dark-900 px-5">
+    <div class="max-w-7xl mx-auto flex space-x-1 sm:space-x-4">
+      <button onclick="switchTab('chat')" id="tab-btn-chat" class="tab-button active py-3 px-3 text-sm font-medium border-b-2 border-brand-500 text-brand-400 flex items-center space-x-2">
+        <span>💬</span> <span>Affective Chat</span>
+      </button>
+      <button onclick="switchTab('training')" id="tab-btn-training" class="tab-button py-3 px-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2">
+        <span>🧠</span> <span>Training Studio</span>
+      </button>
+      <button onclick="switchTab('datasets')" id="tab-btn-datasets" class="tab-button py-3 px-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2">
+        <span>📚</span> <span>Real-World Datasets</span>
+      </button>
+      <button onclick="switchTab('incidents')" id="tab-btn-incidents" class="tab-button py-3 px-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2">
+        <span>⚡</span> <span>Incident Simulator</span>
+      </button>
+      <button onclick="switchTab('settings')" id="tab-btn-settings" class="tab-button py-3 px-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2">
+        <span>⚙️</span> <span>LLM & Neuro Settings</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MAIN VIEWPORT CONTAINER -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 overflow-hidden flex flex-col">
+
+    <!-- ========================================================================= -->
+    <!-- TAB 1: AFFECTIVE CHAT & LIVE TELEMETRY                                     -->
+    <!-- ========================================================================= -->
+    <div id="tab-chat" class="tab-content flex-1 grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-[640px]">
+      
+      <!-- Left Column: Conversational Stream (7 cols) -->
+      <div class="lg:col-span-7 flex flex-col bg-dark-900 border border-dark-800 rounded-xl overflow-hidden shadow-xl">
+        
+        <!-- Quick Prompts Pill Row -->
+        <div class="p-3 bg-dark-850 border-b border-dark-800 flex items-center space-x-2 overflow-x-auto text-xs whitespace-nowrap">
+          <span class="text-slate-400 font-medium">Quick Scenarios:</span>
+          <button onclick="sendQuickPrompt('CRITICAL P0: Production database locked up and customers failing checkout!')" class="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-md transition-colors">
+            🚨 Database Outage
+          </button>
+          <button onclick="sendQuickPrompt('Phenomenal work everyone! All unit tests pass and latency dropped 4x!')" class="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 rounded-md transition-colors">
+            🏆 Latency Breakthrough
+          </button>
+          <button onclick="sendQuickPrompt('I haven\'t slept in 36 hours covering on-call, I am so exhausted.')" class="px-2.5 py-1 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 rounded-md transition-colors">
+            🥱 On-Call Burnout
+          </button>
+          <button onclick="sendQuickPrompt('Thank you so much for pairing with me late tonight, deeply appreciate it.')" class="px-2.5 py-1 bg-pink-500/10 hover:bg-pink-500/20 text-pink-300 border border-pink-500/30 rounded-md transition-colors">
+            🤝 Empathy & Gratitude
+          </button>
+          <button onclick="sendQuickPrompt('Why did you push to main without review and break the build?!')" class="px-2.5 py-1 bg-orange-500/10 hover:bg-orange-500/20 text-orange-300 border border-orange-500/30 rounded-md transition-colors">
+            ⚡ Build Conflict
+          </button>
+        </div>
+
+        <!-- Chat Messages Container -->
+        <div id="chat-messages" class="flex-1 p-4 overflow-y-auto space-y-4 max-h-[520px]">
+          <!-- Welcome message -->
+          <div class="flex items-start space-x-3">
+            <div class="w-8 h-8 rounded-lg bg-brand-600 flex-shrink-0 flex items-center justify-center text-white font-bold text-sm shadow">
+              Ψ
+            </div>
+            <div class="flex-1 bg-dark-850 border border-dark-700 rounded-xl p-3.5 shadow-sm text-sm">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="font-semibold text-brand-400">Affective LLM Agent</span>
+                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-dark-700 text-slate-300">CALM_EQUILIBRIUM</span>
+              </div>
+              <p class="text-slate-200 leading-relaxed">
+                Greetings. My neural affect engine is active and resting at homeostatic equilibrium. You can converse freely with me, simulate outages, or inject neurochemical shifts to steer my cognitive temperature, empathy, and urgency.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Input Box -->
+        <div class="p-3.5 bg-dark-850 border-t border-dark-800">
+          <form onsubmit="handleChatSubmit(event)" class="flex items-center space-x-2">
+            <input type="text" id="chat-input" placeholder="Type a message, error alert, or technical dialogue..." class="flex-1 bg-dark-950 border border-dark-700 focus:border-brand-500 rounded-lg px-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 outline-none transition-colors">
+            <button type="submit" id="chat-send-btn" class="px-5 py-2.5 bg-brand-600 hover:bg-brand-500 text-white font-medium text-sm rounded-lg transition-colors flex items-center space-x-1.5 shadow glow-cyan">
+              <span>Send</span>
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"/></svg>
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Right Column: Live 8-Receptor Gauges & Radar (5 cols) -->
+      <div class="lg:col-span-5 flex flex-col space-y-4">
+        
+        <!-- 8-Receptor Dynamic Bars Card -->
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-4 shadow-xl">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center space-x-1.5">
+              <span>🧬</span> <span>8-Neurochemical Trajectory</span>
+            </h2>
+            <span class="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+              SSE SIMD
+            </span>
+          </div>
+
+          <!-- Gauges Grid -->
+          <div class="grid grid-cols-2 gap-3 text-xs" id="receptor-gauges-container">
+            <!-- Will be dynamically populated / updated -->
+          </div>
+        </div>
+
+        <!-- Radar Chart & Cognitive Stance Card -->
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-4 shadow-xl flex-1 flex flex-col">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2 flex items-center space-x-1.5">
+            <span>🕸️</span> <span>Neurochemical Radar & Cognitive Stance</span>
+          </h2>
+          
+          <div class="flex-1 relative min-h-[190px] flex items-center justify-center">
+            <canvas id="neuroRadarChart" class="max-h-[210px]"></canvas>
+          </div>
+
+          <!-- Cognitive Meters Grid -->
+          <div class="grid grid-cols-4 gap-2 pt-3 border-t border-dark-800 text-center font-mono text-xs">
+            <div class="bg-dark-850 p-2 rounded-lg border border-dark-700/60">
+              <div class="text-[10px] text-slate-400 uppercase">Temp (T)</div>
+              <div id="stat-temp" class="text-amber-400 font-bold text-sm">0.70</div>
+            </div>
+            <div class="bg-dark-850 p-2 rounded-lg border border-dark-700/60">
+              <div class="text-[10px] text-slate-400 uppercase">Empathy</div>
+              <div id="stat-empathy" class="text-pink-400 font-bold text-sm">0.50</div>
+            </div>
+            <div class="bg-dark-850 p-2 rounded-lg border border-dark-700/60">
+              <div class="text-[10px] text-slate-400 uppercase">Urgency</div>
+              <div id="stat-urgency" class="text-rose-400 font-bold text-sm">0.50</div>
+            </div>
+            <div class="bg-dark-850 p-2 rounded-lg border border-dark-700/60">
+              <div class="text-[10px] text-slate-400 uppercase">Defense</div>
+              <div id="stat-defense" class="text-indigo-400 font-bold text-sm">0.00</div>
+            </div>
+          </div>
+
+          <!-- Stimulus Injection Accordion -->
+          <details class="mt-3 text-xs bg-dark-850 border border-dark-700/60 rounded-lg">
+            <summary class="px-3 py-2 cursor-pointer font-medium text-slate-300 hover:text-white flex items-center justify-between">
+              <span>⚡ Manual Stimulus Injection</span>
+              <span class="text-slate-500 text-[10px]">Perturb state</span>
+            </summary>
+            <div class="p-3 border-t border-dark-800 space-y-2">
+              <div class="grid grid-cols-2 gap-2">
+                <button onclick="injectPreset({Cortisol: 0.45, Adrenaline: 0.35})" class="px-2 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 rounded border border-rose-500/20 text-[11px]">
+                  + Crisis Shock (A+C)
+                </button>
+                <button onclick="injectPreset({Dopamine: 0.50, Serotonin: 0.30})" class="px-2 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 rounded border border-amber-500/20 text-[11px]">
+                  + Euphoria Spike (D+S)
+                </button>
+                <button onclick="injectPreset({Oxytocin: 0.60, GABA: 0.40})" class="px-2 py-1.5 bg-pink-500/10 hover:bg-pink-500/20 text-pink-300 rounded border border-pink-500/20 text-[11px]">
+                  + Bonding Empathy (O+G)
+                </button>
+                <button onclick="injectPreset({Cortisol: 0.60, Serotonin: -0.30})" class="px-2 py-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 rounded border border-indigo-500/20 text-[11px]">
+                  + Deep Burnout (C-S)
+                </button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+      </div>
+    </div>
+
+
+    <!-- ========================================================================= -->
+    <!-- TAB 2: TRAINING STUDIO & LIVE LOSS DASHBOARD                               -->
+    <!-- ========================================================================= -->
+    <div id="tab-training" class="tab-content hidden flex-1 flex flex-col space-y-6">
+      
+      <!-- Top Config & Action Bar -->
+      <div class="bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-white flex items-center space-x-2">
+              <span>🧠</span> <span>Train Affective ANN on Real-World Datasets</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Multi-task gradient descent over real outage timelines, live Hacker News, dialogue corpora, and active feedback.
+            </p>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="startTraining()" id="train-start-btn" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs sm:text-sm rounded-lg transition-colors flex items-center space-x-1.5 shadow">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+              <span>Start Training</span>
+            </button>
+            <button onclick="stopTraining()" id="train-stop-btn" class="px-3.5 py-2 bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 font-medium text-xs sm:text-sm rounded-lg transition-colors flex items-center space-x-1" disabled>
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
+              <span>Halt</span>
+            </button>
+            <button onclick="resetTrainer()" id="train-reset-btn" class="px-3 py-2 bg-dark-800 hover:bg-dark-700 text-slate-300 border border-dark-700 text-xs font-medium rounded-lg transition-colors flex items-center space-x-1" title="Unfreeze or reset trainer">
+              <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+              <span>Reset</span>
+            </button>
+            <button onclick="openKaggleModal()" class="px-3.5 py-2 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-semibold rounded-lg transition-colors flex items-center space-x-1.5 shadow">
+              <span>☁️</span> <span>Kaggle Cloud & GPU</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Hyperparameter & Source Selection Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-4 pt-4 border-t border-dark-800 text-xs">
+          <!-- Epochs -->
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Epochs: <span id="val-epochs" class="text-brand-400 font-bold">25</span></label>
+            <input type="range" id="input-epochs" min="5" max="100" value="25" step="5" oninput="document.getElementById('val-epochs').innerText = this.value" class="w-full accent-brand-500">
+          </div>
+          <!-- Batch Size -->
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Batch Size: <span id="val-batch-size" class="text-brand-400 font-bold">16</span></label>
+            <select id="input-batch-size" onchange="document.getElementById('val-batch-size').innerText = this.value" class="w-full bg-dark-950 border border-dark-700 rounded-md p-1.5 text-slate-200">
+              <option value="8">8 samples</option>
+              <option value="16" selected>16 samples</option>
+              <option value="32">32 samples</option>
+              <option value="64">64 samples</option>
+            </select>
+          </div>
+          <!-- Learning Rate -->
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Learning Rate: <span id="val-lr" class="text-brand-400 font-bold">0.0015</span></label>
+            <select id="input-lr" onchange="document.getElementById('val-lr').innerText = this.value" class="w-full bg-dark-950 border border-dark-700 rounded-md p-1.5 text-slate-200">
+              <option value="0.0005">0.0005 (Fine-tune)</option>
+              <option value="0.0015" selected>0.0015 (Standard v2.0 AdamW)</option>
+              <option value="0.003">0.003 (Fast Adaptation)</option>
+            </select>
+          </div>
+          <!-- Batches / Epoch -->
+          <div>
+            <label class="block text-slate-400 font-medium mb-1">Batches / Epoch: <span id="val-bpe" class="text-brand-400 font-bold">8</span></label>
+            <select id="input-bpe" onchange="document.getElementById('val-bpe').innerText = this.value" class="w-full bg-dark-950 border border-dark-700 rounded-md p-1.5 text-slate-200">
+              <option value="4">4 batches</option>
+              <option value="8" selected>8 batches</option>
+              <option value="16">16 batches</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Dataset Sources Checkboxes -->
+        <div class="mt-4 pt-3 border-t border-dark-800 flex flex-wrap items-center gap-4 text-xs">
+          <span class="text-slate-400 font-medium">Dataset Streams:</span>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-streaming" checked class="rounded bg-dark-950 border-dark-700 text-amber-500 focus:ring-0">
+            <span class="text-amber-300 font-semibold">🌐 Online/Kaggle Stream (<span id="src-streaming-badge">0</span> RAM)</span>
+          </label>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-incidents" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
+            <span class="text-slate-300">Incident Timelines</span>
+          </label>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-interactions" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
+            <span class="text-slate-300">Technical Dialogues</span>
+          </label>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-hn" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
+            <span class="text-slate-300">Live Hacker News</span>
+          </label>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-scraped" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
+            <span class="text-slate-300">Scraped Web URLs</span>
+          </label>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-feedback" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
+            <span class="text-slate-300">Active User Corrections</span>
+          </label>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-procedural" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
+            <span class="text-slate-300">Procedural Regularization</span>
+          </label>
+        </div>
+
+        <!-- Quick Online & Kaggle Streaming Ingestion Bar -->
+        <div class="mt-3 pt-3 border-t border-dark-800/80 bg-dark-950/40 rounded-lg p-3 text-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div class="flex items-center space-x-2 flex-1">
+            <span class="text-slate-400 font-semibold whitespace-nowrap">Stream Online (Zero-Disk):</span>
+            <select id="quick-stream-preset" onchange="handlePresetChange(this.value)" class="bg-dark-900 border border-dark-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 outline-none flex-1 max-w-sm">
+              <option value="hf:dair-ai/emotion">🤗 Hugging Face: DAIR-AI Emotions (16k samples)</option>
+              <option value="hf:cardiffnlp/tweet_eval">🤗 Hugging Face: TweetEval Sentiment</option>
+              <option value="hf:google-research-datasets/go_emotions">🤗 Hugging Face: GoEmotions (Reddit 58k)</option>
+              <option value="kaggle:praveengovi/emotions-dataset-for-nlp">🏆 Kaggle: Emotions Dataset for NLP</option>
+              <option value="web:https://raw.githubusercontent.com/danluu/post-mortems/master/README.md">🌐 Direct Web Stream: Tech Post-Mortems</option>
+              <option value="custom">✏️ Custom Stream (Enter Name / URL)...</option>
+            </select>
+            <input type="text" id="quick-stream-custom-input" placeholder="e.g. username/dataset or https://...csv" class="hidden bg-dark-900 border border-dark-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 flex-1">
+          </div>
+          <div class="flex items-center space-x-2">
+            <button onclick="previewSelectedStream()" class="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-slate-300 border border-dark-700 rounded-lg font-medium transition-colors">
+              Preview 5
+            </button>
+            <button onclick="ingestSelectedStream(100)" id="quick-stream-btn" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded-lg font-semibold transition-colors flex items-center space-x-1">
+              <span>Stream 100 to RAM</span>
+            </button>
+            <button onclick="clearStreamBuffer()" class="px-2 py-1.5 text-slate-500 hover:text-rose-400 text-[11px]" title="Clear in-memory stream buffer">
+              Clear
+            </button>
+          </div>
+        </div>
+        <!-- Live Stream Preview Container (collapsible) -->
+        <div id="quick-stream-preview-box" class="hidden mt-2 p-2.5 bg-dark-950 border border-dark-800 rounded-lg text-xs font-mono space-y-1 max-h-36 overflow-y-auto"></div>
+      </div>
+
+      <!-- Upgraded Model Architecture & Exact Parameter Statistics -->
+      <div class="bg-dark-900 border border-dark-800 rounded-xl p-4 shadow-xl">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-dark-800 pb-3 mb-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold text-white flex items-center space-x-1.5">
+              <span>⚡</span> <span>Affective ANN v2.0 Architecture</span>
+            </span>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 border border-brand-500/30">1.74M PARAMETERS</span>
+            <span id="model-device-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">DEVICE: CPU</span>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">SEPARATE VALIDATION SPLIT</span>
+          </div>
+          <span class="text-[11px] text-slate-400 font-mono">Vocab: 8,192 | Embed: 128 | 2-Layer BiGRU (128/dir) | Sem Dim: 256</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-xs font-mono">
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Total Params</span>
+            <span id="param-total" class="text-xs sm:text-sm font-bold text-brand-400">1,743,957</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Trainable</span>
+            <span id="param-trainable" class="text-xs sm:text-sm font-bold text-emerald-400">1,743,957</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Encoder</span>
+            <span id="param-encoder" class="text-xs sm:text-sm font-bold text-indigo-400">1,625,985</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Emotion Head (7)</span>
+            <span id="param-emotion-head" class="text-xs sm:text-sm font-bold text-amber-400">33,799</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Drive Head (5)</span>
+            <span id="param-drive-head" class="text-xs sm:text-sm font-bold text-cyan-400">41,477</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Steering Head (8)</span>
+            <span id="param-steering-head" class="text-xs sm:text-sm font-bold text-purple-400">42,696</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3B Quantized GRU Language Model & Quantization Controls -->
+      <div class="bg-dark-900 border border-dark-800 rounded-xl p-4 shadow-xl">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-dark-800 pb-3 mb-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold text-white flex items-center space-x-1.5">
+              <span>🧊</span> <span>3B Quantized GRU Language Model</span>
+            </span>
+            <span id="gru3b-params-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 border border-brand-500/30">3,085,508,608 PARAMS</span>
+            <span id="gru3b-status-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-dark-700">UNLOADED</span>
+            <span id="ann-quant-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">ANN: FP32</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+            <button onclick="setAnnQuantization('4bit')" class="px-2 py-1 bg-dark-950 hover:bg-dark-800 text-emerald-300 border border-emerald-500/30 rounded">ANN INT4</button>
+            <button onclick="setAnnQuantization('8bit')" class="px-2 py-1 bg-dark-950 hover:bg-dark-800 text-cyan-300 border border-cyan-500/30 rounded">ANN INT8</button>
+            <button onclick="setAnnQuantization('fp32')" class="px-2 py-1 bg-dark-950 hover:bg-dark-800 text-slate-300 border border-dark-700 rounded">ANN FP32</button>
+            <button onclick="init3BModel(4)" id="btn-load-3b-int4" class="px-2.5 py-1 bg-brand-600 hover:bg-brand-500 text-white rounded font-semibold">Load 3B INT4</button>
+            <button onclick="unload3BModel()" class="px-2 py-1 bg-dark-950 hover:bg-rose-950 text-rose-300 border border-rose-500/30 rounded">Unload 3B</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs font-mono">
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Parameters</span>
+            <span id="gru3b-total-params" class="text-xs font-bold text-brand-400">3,085,508,608</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Vocabulary</span>
+            <span id="gru3b-vocab" class="text-xs font-bold text-emerald-400">32,500</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">Dimensions</span>
+            <span id="gru3b-dims" class="text-xs font-bold text-indigo-400">4,096</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">GRU Layers</span>
+            <span id="gru3b-layers" class="text-xs font-bold text-amber-400">28</span>
+          </div>
+          <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+            <span class="text-[9px] text-slate-400 block uppercase">INT4 Footprint</span>
+            <span id="gru3b-mem" class="text-xs font-bold text-cyan-400">~1.52 GiB</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Training Telemetry & Graph Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-[380px]">
+        
+        <!-- Metrics & Loss Graph (8 cols) -->
+        <div class="lg:col-span-8 bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl flex flex-col">
+          
+          <!-- Key Metrics Row: Training Loss & Accuracy -->
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-2 font-mono text-xs">
+            <div class="bg-dark-850 p-2.5 rounded-lg border border-dark-700">
+              <span class="text-[10px] text-slate-400 uppercase block">Epoch</span>
+              <span id="train-epoch-display" class="text-sm font-bold text-white">0 / 0</span>
+            </div>
+            <div class="bg-dark-850 p-2.5 rounded-lg border border-dark-700">
+              <span class="text-[10px] text-slate-400 uppercase block">Train Loss</span>
+              <span id="train-loss-display" class="text-sm font-bold text-rose-400">0.0000</span>
+            </div>
+            <div class="bg-dark-850 p-2.5 rounded-lg border border-dark-700">
+              <span class="text-[10px] text-slate-400 uppercase block">CE Emotion</span>
+              <span id="train-ce-display" class="text-sm font-bold text-amber-400">0.0000</span>
+            </div>
+            <div class="bg-dark-850 p-2.5 rounded-lg border border-dark-700">
+              <span class="text-[10px] text-slate-400 uppercase block">Drive MSE</span>
+              <span id="train-mse-display" class="text-sm font-bold text-indigo-400">0.0000</span>
+            </div>
+            <div class="bg-dark-850 p-2.5 rounded-lg border border-dark-700">
+              <span class="text-[10px] text-slate-400 uppercase block">Train Acc</span>
+              <span id="train-acc-display" class="text-sm font-bold text-emerald-400">0.0%</span>
+            </div>
+          </div>
+
+          <!-- Secondary Metrics Row: Validation Metrics & Overfitting Detection -->
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4 font-mono text-xs">
+            <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+              <span class="text-[9px] text-slate-400 uppercase block">Validation Loss</span>
+              <span id="train-val-loss-display" class="text-xs sm:text-sm font-bold text-sky-400">--</span>
+            </div>
+            <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+              <span class="text-[9px] text-slate-400 uppercase block">Val Emotion Acc</span>
+              <span id="train-val-acc-display" class="text-xs sm:text-sm font-bold text-emerald-300">--</span>
+            </div>
+            <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+              <span class="text-[9px] text-slate-400 uppercase block">Val Drive MSE</span>
+              <span id="train-val-mse-display" class="text-xs sm:text-sm font-bold text-indigo-300">--</span>
+            </div>
+            <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
+              <span class="text-[9px] text-slate-400 uppercase block">Overfitting Status</span>
+              <span id="train-overfit-display" class="text-xs font-semibold text-emerald-400">Nominal</span>
+            </div>
+          </div>
+
+          <!-- Real-Time Chart.js Multi-Curve Loss Canvas -->
+          <div class="flex-1 min-h-[220px] relative">
+            <canvas id="trainingLossChart"></canvas>
+          </div>
+        </div>
+
+        <!-- Live Ingestion Stream & Status (4 cols) -->
+        <div class="lg:col-span-4 bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center space-x-1.5">
+              <span>📡</span> <span>Dynamic Batch Ingestion</span>
+            </h3>
+            <span id="train-status-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-dark-700 text-slate-400">
+              IDLE
+            </span>
+          </div>
+
+          <!-- Status Message Banner -->
+          <div id="train-status-message" class="text-xs font-mono p-2.5 bg-dark-850 border border-dark-700 rounded-lg text-slate-300 mb-3 break-words">
+            Awaiting training run trigger...
+          </div>
+
+          <!-- Hot Reload Announcement -->
+          <div id="hot-reload-banner" class="hidden mb-3 text-xs bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 p-2.5 rounded-lg flex items-center space-x-2">
+            <svg class="w-4 h-4 text-emerald-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+            <span>Active model weights hot-reloaded successfully!</span>
+          </div>
+
+          <!-- Sample Ingestion Log -->
+          <div class="flex-1 flex flex-col overflow-hidden">
+            <span class="text-[11px] text-slate-400 font-medium mb-1.5">Real-World Sample Preview:</span>
+            <div id="train-sample-stream" class="flex-1 bg-dark-950 border border-dark-800 rounded-lg p-3 overflow-y-auto text-xs font-mono text-slate-300 space-y-2 max-h-[230px]">
+              <div class="text-slate-600 italic">No batches streamed yet.</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+
+    <!-- ========================================================================= -->
+    <!-- TAB 3: REAL-WORLD DATASETS HUB & SCRAPERS                                  -->
+    <!-- ========================================================================= -->
+    <div id="tab-datasets" class="tab-content hidden flex-1 flex flex-col space-y-6">
+      
+      <!-- Stats Overview Cards -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-3 shadow text-center">
+          <span class="text-[10px] uppercase text-slate-400 font-semibold block">Total Samples</span>
+          <span id="stats-total-samples" class="text-xl font-bold text-white font-mono">-</span>
+        </div>
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-3 shadow text-center">
+          <span class="text-[10px] uppercase text-slate-400 font-semibold block">Online Stream</span>
+          <span id="stats-streaming-count" class="text-xl font-bold text-amber-300 font-mono">0</span>
+        </div>
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-3 shadow text-center">
+          <span class="text-[10px] uppercase text-slate-400 font-semibold block">Incidents</span>
+          <span id="stats-incidents-count" class="text-xl font-bold text-rose-400 font-mono">-</span>
+        </div>
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-3 shadow text-center">
+          <span class="text-[10px] uppercase text-slate-400 font-semibold block">Dialogues</span>
+          <span id="stats-interactions-count" class="text-xl font-bold text-amber-400 font-mono">-</span>
+        </div>
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-3 shadow text-center">
+          <span class="text-[10px] uppercase text-slate-400 font-semibold block">Live HN</span>
+          <span id="stats-hn-count" class="text-xl font-bold text-brand-400 font-mono">-</span>
+        </div>
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-3 shadow text-center">
+          <span class="text-[10px] uppercase text-slate-400 font-semibold block">Scraped Web</span>
+          <span id="stats-scraped-count" class="text-xl font-bold text-indigo-400 font-mono">-</span>
+        </div>
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-3 shadow text-center">
+          <span class="text-[10px] uppercase text-slate-400 font-semibold block">User Feedback</span>
+          <span id="stats-feedback-count" class="text-xl font-bold text-pink-400 font-mono">-</span>
+        </div>
+      </div>
+
+      <!-- Live Web Scraper & Hacker News Fetcher Row -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        <!-- Live Web Scraper Form -->
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl">
+          <h3 class="text-sm font-bold text-white mb-2 flex items-center space-x-2">
+            <span>🌐</span> <span>Live Arbitrary Website Scraper</span>
+          </h3>
+          <p class="text-xs text-slate-400 mb-3">
+            Extract clean text paragraphs from any public postmortem, engineering blog, or news URL and ingest into dataset.
+          </p>
+          <form onsubmit="handleScrapeSubmit(event)" class="space-y-3">
+            <div class="flex space-x-2">
+              <input type="url" id="scrape-url-input" placeholder="https://status.openai.com/ or https://github.blog/..." required class="flex-1 bg-dark-950 border border-dark-700 rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-brand-500">
+              <button type="submit" id="scrape-btn" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center space-x-1">
+                <span>Scrape & Ingest</span>
+              </button>
+            </div>
+            <div id="scrape-result-status" class="text-xs font-mono text-slate-400"></div>
+          </form>
+        </div>
+
+        <!-- Hacker News Live Fetcher -->
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl">
+          <h3 class="text-sm font-bold text-white mb-2 flex items-center space-x-2">
+            <span>📰</span> <span>Hacker News Live Feed Ingestion</span>
+          </h3>
+          <p class="text-xs text-slate-400 mb-3">
+            Fetch actual breaking stories and technical conversations via official Firebase API.
+          </p>
+          <div class="flex items-center space-x-3">
+            <select id="hn-limit-select" class="bg-dark-950 border border-dark-700 rounded-lg px-3 py-2 text-xs text-slate-200">
+              <option value="10">10 Top Stories</option>
+              <option value="20" selected>20 Top Stories</option>
+              <option value="35">35 Top Stories</option>
+            </select>
+            <button onclick="fetchHackerNews()" id="fetch-hn-btn" class="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center space-x-1">
+              <span>Fetch Live Feed</span>
+            </button>
+            <span id="hn-result-status" class="text-xs font-mono text-slate-400"></span>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Add Custom Sample & Corpus Browser Grid -->
+      <div class="bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl flex-1 flex flex-col">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+            <span>📑</span> <span>Real-World Dataset Corpus Browser</span>
+          </h3>
+
+          <div class="flex items-center space-x-2">
+            <select id="dataset-filter-select" onchange="loadDatasetSamples()" class="bg-dark-950 border border-dark-700 rounded-lg px-3 py-1.5 text-xs text-slate-200">
+              <option value="">All Sources Combined</option>
+              <option value="online_streaming">🌐 Online / Kaggle Streamed</option>
+              <option value="incidents">Incident Timelines</option>
+              <option value="interactions">Technical Dialogues</option>
+              <option value="hacker_news">Live Hacker News</option>
+              <option value="scraped_web">Scraped Web URLs</option>
+              <option value="custom">Custom Added</option>
+              <option value="feedback">User Feedback</option>
+            </select>
+            <button onclick="openAddSampleModal()" class="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-brand-400 border border-brand-500/30 rounded-lg text-xs font-medium">
+              + Add Custom Sample
+            </button>
+          </div>
+        </div>
+
+        <!-- Samples Table / Stream -->
+        <div class="flex-1 overflow-y-auto max-h-[380px] border border-dark-800 rounded-lg">
+          <table class="w-full text-left text-xs font-mono">
+            <thead class="bg-dark-850 text-slate-400 border-b border-dark-800 sticky top-0">
+              <tr>
+                <th class="p-2.5">Emotion</th>
+                <th class="p-2.5">Text Sample</th>
+                <th class="p-2.5 w-24">Threat</th>
+                <th class="p-2.5 w-24">Reward</th>
+                <th class="p-2.5 w-40">Source</th>
+              </tr>
+            </thead>
+            <tbody id="dataset-samples-tbody" class="divide-y divide-dark-800/60 text-slate-300">
+              <tr><td colspan="5" class="p-4 text-center text-slate-500">Loading samples...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+
+
+    <!-- ========================================================================= -->
+    <!-- TAB 4: INCIDENT OUTAGE STRESS SIMULATOR                                    -->
+    <!-- ========================================================================= -->
+    <div id="tab-incidents" class="tab-content hidden flex-1 flex flex-col space-y-6">
+      
+      <div class="bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h2 class="text-base font-bold text-white flex items-center space-x-2">
+              <span>⚡</span> <span>Real-World Engineering Incident Simulator</span>
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">
+              Playback catastrophic historical outage timelines and watch the LLM's 8 neurochemicals dynamically react to emergency events.
+            </p>
+          </div>
+
+          <div class="flex items-center space-x-3">
+            <select id="incident-select" onchange="loadSelectedIncident()" class="bg-dark-950 border border-dark-700 rounded-lg px-3 py-2 text-xs text-slate-200">
+              <option value="crowdstrike_2024">CrowdStrike Global Outage (2024)</option>
+              <option value="cloudflare_bgp_route_leak">Cloudflare BGP Route Leak</option>
+              <option value="gitlab_db_incident">GitLab 300GB Database Deletion</option>
+              <option value="aws_s3_outage">AWS S3 US-East-1 Collapse</option>
+              <option value="apollo_13_crisis">Apollo 13 Oxygen Tank Rupture</option>
+            </select>
+            <button onclick="stepIncidentNext()" id="step-incident-btn" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-medium text-xs rounded-lg transition-colors flex items-center space-x-1.5 shadow">
+              <span>Step Next Event ▶</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Incident Timeline & Live Reactions Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-[460px]">
+        
+        <!-- Timeline Events List (6 cols) -->
+        <div class="lg:col-span-6 bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl flex flex-col">
+          <div class="flex items-center justify-between mb-3">
+            <h3 id="incident-title" class="text-sm font-bold text-white">Incident Timeline</h3>
+            <span id="incident-category-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-dark-800 text-slate-400">P0 OUTAGE</span>
+          </div>
+
+          <div id="incident-events-list" class="flex-1 overflow-y-auto space-y-3 max-h-[440px] pr-1">
+            <!-- Events populated dynamically -->
+          </div>
+        </div>
+
+        <!-- LLM Real-time Reaction Card (6 cols) -->
+        <div class="lg:col-span-6 bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl flex flex-col">
+          <h3 class="text-sm font-bold text-white mb-3 flex items-center space-x-2">
+            <span>Ψ</span> <span>Affective Response to Incident</span>
+          </h3>
+
+          <div id="incident-reaction-container" class="flex-1 bg-dark-850 border border-dark-800 rounded-xl p-4 overflow-y-auto text-sm space-y-3">
+            <div class="text-slate-500 italic text-xs">
+              Click 'Step Next Event' to begin incident playback. The LLM will perceive the crisis severity, adapt its 8-neurochemical state, and synthesize emergency actions.
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+    </div>
+
+
+    <!-- ========================================================================= -->
+    <!-- TAB 5: LLM & NEURO SETTINGS                                               -->
+    <!-- ========================================================================= -->
+    <div id="tab-settings" class="tab-content hidden flex-1 flex flex-col space-y-6">
+      
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        
+        <!-- LLM Backend Configuration -->
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl space-y-4">
+          <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+            <span>⚙️</span> <span>Conversational LLM Backend</span>
+          </h3>
+          <p class="text-xs text-slate-400">
+            Configure how the emotional steering parameters modulate responses.
+          </p>
+
+          <form onsubmit="handleSaveLLMConfig(event)" class="space-y-3 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1 font-medium">Generation Backend:</label>
+              <select id="llm-backend-select" onchange="toggleBackendFields()" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200">
+                <option value="builtin">Built-in Affective Neural Generator (Offline, High Performance)</option>
+                <option value="gru_3b">Local Quantized 3B GRU Language Model (INT4/INT8)</option>
+                <option value="ollama">Local Ollama LLM (e.g. Llama-3, Mistral, Phi-3)</option>
+                <option value="openai">OpenAI-Compatible API (OpenAI, Gemini, Groq, LM Studio)</option>
+              </select>
+            </div>
+
+            <!-- Quantized 3B GRU Fields -->
+            <div id="gru3b-fields" class="space-y-3 hidden">
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">3B Checkpoint Path (optional):</label>
+                <input type="text" id="gru3b-ckpt-path" placeholder="trying_agi_3b.int4.pt" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">Quantization Bit-Width:</label>
+                <select id="gru3b-bits" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+                  <option value="4">4-bit INT4 (~1.52 GiB)</option>
+                  <option value="8">8-bit INT8 (~2.87 GiB)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Ollama Fields -->
+            <div id="ollama-fields" class="space-y-3 hidden">
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">Ollama Server URL:</label>
+                <input type="text" id="ollama-url" value="http://localhost:11434" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">Ollama Model Name:</label>
+                <input type="text" id="ollama-model" value="llama3:latest" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+              </div>
+            </div>
+
+            <!-- OpenAI Fields -->
+            <div id="openai-fields" class="space-y-3 hidden">
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">API Base URL:</label>
+                <input type="text" id="openai-url" value="https://api.openai.com/v1" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">API Key:</label>
+                <input type="password" id="openai-key" placeholder="sk-..." class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">Model Name:</label>
+                <input type="text" id="openai-model" value="gpt-4o-mini" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+              </div>
+            </div>
+
+            <button type="submit" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-medium text-xs rounded-lg transition-colors">
+              Save LLM Settings
+            </button>
+            <span id="llm-save-status" class="text-xs font-mono text-emerald-400 ml-2"></span>
+          </form>
+        </div>
+
+        <!-- Dynamic Affective System Prompt Preview -->
+        <div class="bg-dark-900 border border-dark-800 rounded-xl p-5 shadow-xl flex flex-col">
+          <h3 class="text-sm font-bold text-white mb-2 flex items-center space-x-2">
+            <span>📜</span> <span>Dynamic Affective System Prompt Preview</span>
+          </h3>
+          <p class="text-xs text-slate-400 mb-3">
+            Injected dynamically into the LLM on every turn according to the live 8-receptor vector and cognitive stance.
+          </p>
+
+          <pre id="system-prompt-preview" class="flex-1 bg-dark-950 border border-dark-800 rounded-lg p-3 text-[11px] font-mono text-slate-300 overflow-y-auto whitespace-pre-wrap max-h-[320px]">
+Loading prompt preview...
+          </pre>
+        </div>
+
+      </div>
+
+    </div>
+
+  </main>
+
+  <!-- CUSTOM SAMPLE MODAL -->
+  <div id="add-sample-modal" class="hidden fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-dark-900 border border-dark-700 rounded-xl p-5 max-w-lg w-full shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-sm font-bold text-white">Add Real-World Training Sample</h3>
+        <button onclick="closeAddSampleModal()" class="text-slate-400 hover:text-white">&times;</button>
+      </div>
+      <form onsubmit="handleSaveCustomSample(event)" class="space-y-3 text-xs">
+        <div>
+          <label class="block text-slate-400 mb-1">Text / Dialogue / Outage Utterance:</label>
+          <textarea id="modal-sample-text" rows="3" required placeholder="Paste authentic technical dialogue or incident update..." class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2.5 text-slate-200 outline-none focus:border-brand-500 font-mono"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-400 mb-1">Emotion Label:</label>
+            <select id="modal-sample-emotion" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200">
+              <option value="JOY_TRIUMPH">JOY_TRIUMPH</option>
+              <option value="CRISIS_PANIC">CRISIS_PANIC</option>
+              <option value="BONDING_EMPATHY">BONDING_EMPATHY</option>
+              <option value="BURNOUT_STRESS">BURNOUT_STRESS</option>
+              <option value="CALM_EQUILIBRIUM" selected>CALM_EQUILIBRIUM</option>
+              <option value="CONFLICT_ANGER">CONFLICT_ANGER</option>
+              <option value="CURIOSITY_FLOW">CURIOSITY_FLOW</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Threat Level (0.0 - 1.0):</label>
+            <input type="number" id="modal-sample-threat" min="0" max="1" step="0.05" value="0.10" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+          </div>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Reward Level (0.0 - 1.0):</label>
+          <input type="number" id="modal-sample-reward" min="0" max="1" step="0.05" value="0.50" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+        </div>
+        <div class="flex justify-end space-x-2 pt-2">
+          <button type="button" onclick="closeAddSampleModal()" class="px-4 py-2 bg-dark-800 text-slate-300 rounded-lg hover:bg-dark-700">Cancel</button>
+          <button type="submit" class="px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold rounded-lg shadow">Add to Dataset</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+
+  <!-- KAGGLE CLOUD & CHECKPOINT IMPORT MODAL -->
+  <div id="kaggle-modal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+    <div class="bg-dark-900 border border-dark-700 rounded-xl p-6 max-w-2xl w-full shadow-2xl flex flex-col max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-4 border-b border-dark-800 pb-3">
+        <div class="flex items-center space-x-2.5">
+          <span class="text-xl">🏆</span>
+          <div>
+            <h3 class="text-sm font-bold text-white">Train on Kaggle Cloud (Free GPU & Zero Download)</h3>
+            <p class="text-[11px] text-slate-400">Run heavy training on Kaggle's free NVIDIA GPU without downloading datasets to your PC.</p>
+          </div>
+        </div>
+        <button onclick="closeKaggleModal()" class="text-slate-400 hover:text-white text-lg">&times;</button>
+      </div>
+
+      <!-- Quick 3-Step Guide -->
+      <div class="space-y-4 text-xs">
+        <div class="bg-dark-850 border border-dark-800 rounded-lg p-3.5 space-y-2.5">
+          <div class="font-semibold text-brand-400 flex items-center space-x-1.5">
+            <span>⚡</span> <span>3-Step Quick Setup</span>
+          </div>
+          <ol class="list-decimal list-inside space-y-1.5 text-slate-300">
+            <li>Go to <a href="https://www.kaggle.com/code" target="_blank" class="text-brand-400 underline font-semibold">kaggle.com/code</a> &rarr; click <strong>New Notebook</strong> &rarr; in Session Options select <strong>Accelerator: GPU T4 x2</strong>.</li>
+            <li>Upload or paste the generated training notebook/script below. Attach any Kaggle dataset with 1 click (e.g. <em>emotions-dataset-for-nlp</em>) or let it stream online.</li>
+            <li>Click <strong>Run All</strong> (takes ~60s on GPU). When finished, download the resulting <strong>trained_dynamic_affective_ann.pt</strong> (1.4MB) and drop it below!</li>
+          </ol>
+        </div>
+
+        <!-- Download Buttons -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <a href="/api/training/download/kaggle_notebook" download="kaggle_affective_trainer.ipynb" class="p-3 bg-dark-800 hover:bg-dark-700 border border-dark-700 hover:border-brand-500 rounded-lg transition-colors flex items-center justify-between">
+            <div>
+              <div class="font-bold text-slate-200">Download Kaggle Notebook</div>
+              <div class="text-[10px] text-slate-400">kaggle_affective_trainer.ipynb</div>
+            </div>
+            <span class="px-2 py-1 bg-brand-600/20 text-brand-400 text-[10px] font-mono rounded">.IPYNB &darr;</span>
+          </a>
+          <a href="/api/training/download/kaggle_script" download="kaggle_train_script.py" class="p-3 bg-dark-800 hover:bg-dark-700 border border-dark-700 hover:border-brand-500 rounded-lg transition-colors flex items-center justify-between">
+            <div>
+              <div class="font-bold text-slate-200">Download Python Script</div>
+              <div class="text-[10px] text-slate-400">kaggle_train_script.py</div>
+            </div>
+            <span class="px-2 py-1 bg-indigo-600/20 text-indigo-400 text-[10px] font-mono rounded">.PY &darr;</span>
+          </a>
+        </div>
+
+        <!-- 1-Click Kaggle Remote CLI Integration -->
+        <div class="bg-dark-850 border border-dark-800 rounded-lg p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-white flex items-center space-x-1.5">
+              <span>🚀</span> <span>Automated Kaggle CLI Dispatch</span>
+            </span>
+            <span id="kaggle-auth-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-dark-700 text-slate-400">
+              Checking Auth...
+            </span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="triggerKaggleLogin()" id="btn-kaggle-login" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded font-medium transition-colors text-[11px]">
+              1-Click Kaggle Login
+            </button>
+            <button onclick="triggerKagglePush()" id="btn-kaggle-push" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-medium transition-colors text-[11px]">
+              Dispatch GPU Run
+            </button>
+            <button onclick="triggerKaggleStatus()" class="px-3 py-1.5 bg-dark-800 hover:bg-dark-700 text-slate-300 border border-dark-700 rounded font-medium transition-colors text-[11px]">
+              Check Status
+            </button>
+            <button onclick="triggerKagglePull()" id="btn-kaggle-pull" class="px-3 py-1.5 bg-amber-600 hover:bg-amber-500 text-white rounded font-medium transition-colors text-[11px]">
+              Sync Weights & Hot-Reload
+            </button>
+          </div>
+          <div id="kaggle-cli-status-box" class="hidden p-2.5 bg-dark-950 border border-dark-800 rounded text-[11px] font-mono text-slate-300 whitespace-pre-wrap max-h-32 overflow-y-auto"></div>
+        </div>
+
+        <!-- Checkpoint Drop & Hot-Reload Zone -->
+        <div class="border-2 border-dashed border-dark-700 hover:border-brand-500 rounded-xl p-5 text-center bg-dark-950/60 transition-colors">
+          <div class="text-2xl mb-1">📥</div>
+          <div class="font-semibold text-slate-200 mb-0.5">Import Trained Checkpoint (.pt)</div>
+          <p class="text-[11px] text-slate-400 mb-3">Upload your trained weights from Kaggle to hot-reload the running model immediately.</p>
+          <label class="inline-flex items-center px-4 py-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs rounded-lg cursor-pointer transition-colors shadow">
+            <span>Select .pt File</span>
+            <input type="file" id="checkpoint-file-input" accept=".pt" onchange="handleCheckpointUpload(event)" class="hidden">
+          </label>
+          <div id="checkpoint-upload-status" class="mt-2 text-xs font-mono text-slate-400"></div>
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-4 mt-3 border-t border-dark-800">
+        <button onclick="closeKaggleModal()" class="px-4 py-2 bg-dark-800 hover:bg-dark-700 text-slate-300 rounded-lg text-xs font-medium">Close</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ========================================================================= -->
+  <!-- JAVASCRIPT LOGIC & WEBSOCKET CLIENT                                       -->
+  <!-- ========================================================================= -->
+  <script>
+    // Universal API resolution: dynamically binds to current server origin or fallback to port 8000
+    const isFileProtocol = window.location.protocol === 'file:';
+    let API_BASE = isFileProtocol ? 'http://127.0.0.1:8000' : window.location.origin;
+    let isBackendConnected = false;
+
+    function getWsUrl(path) {
+      if (isFileProtocol) return `ws://127.0.0.1:8000${path}`;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${proto}//${window.location.host}${path}`;
+    }
+
+    const RECEPTORS = [
+      { name: 'Dopamine', sym: 'D', color: '#f59e0b', label: 'Reward & Agency' },
+      { name: 'Serotonin', sym: 'S', color: '#10b981', label: 'Mood Equilibrium' },
+      { name: 'Oxytocin', sym: 'O', color: '#ec4899', label: 'Bonding Warmth' },
+      { name: 'Endorphins', sym: 'E', color: '#8b5cf6', label: 'Stress Buffering' },
+      { name: 'Adrenaline', sym: 'A', color: '#ef4444', label: 'Urgency & Arousal' },
+      { name: 'Norepinephrine', sym: 'N', color: '#f97316', label: 'Vigilant Focus' },
+      { name: 'Cortisol', sym: 'C', color: '#f43f5e', label: 'Threat & Fatigue' },
+      { name: 'GABA', sym: 'G', color: '#06b6d4', label: 'Inhibitory Calm' }
+    ];
+
+    let radarChart = null;
+    let lossChart = null;
+    let telemetrySocket = null;
+    let trainingSocket = null;
+    let telemetryReconnectTimer = null;
+    let trainingReconnectTimer = null;
+    let currentIncident = null;
+    let currentIncidentEventIndex = 0;
+    let lastChartUpdateTime = 0;
+
+    // Initialization
+    window.addEventListener('DOMContentLoaded', () => {
+      initGaugesDOM();
+      initRadarChart();
+      initLossChart();
+      loadModelArchitecture();
+      checkBackendHealth(true);
+      setInterval(() => checkBackendHealth(false), 3000);
+    });
+
+    async function checkBackendHealth(initialLoad = false) {
+      const pill = document.getElementById('backend-status-pill');
+      const text = document.getElementById('backend-status-text');
+      try {
+        const resp = await fetch(`${API_BASE}/api/state`, { cache: 'no-store' });
+        if (resp.ok) {
+          const telemetry = await resp.json();
+          renderTelemetry(telemetry);
+          if (!isBackendConnected) {
+            isBackendConnected = true;
+            if (pill) {
+              pill.className = 'text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 font-semibold flex items-center space-x-1';
+            }
+            if (text) text.innerText = 'ONLINE (' + (isFileProtocol ? '127.0.0.1:8000' : window.location.host) + ')';
+            initWebSockets();
+            loadDatasetStatistics();
+            loadDatasetSamples();
+            loadIncidentCatalog();
+            loadLLMConfig();
+          }
+          return;
+        }
+      } catch (err) {
+        // Backend not yet reachable
+      }
+
+      isBackendConnected = false;
+      if (window.location.hostname.endsWith('github.io')) {
+        // Automatically activate Standalone Client-Side Simulation for GitHub Pages visitors
+        if (pill) {
+          pill.className = 'text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-300 border border-indigo-500/30 font-semibold flex items-center space-x-1';
+        }
+        if (text) text.innerText = 'ONLINE (GitHub Pages Client Simulation)';
+        if (!window.simInitialized) {
+          window.simInitialized = true;
+          initClientSideDemo();
+        }
+        return;
+      }
+
+      if (pill) {
+        pill.className = 'text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/30 font-semibold flex items-center space-x-1';
+      }
+      if (text) text.innerText = 'OFFLINE (Start python run_ui.py)';
+    }
+
+    // -------------------------------------------------------------
+    // TAB NAVIGATION
+    // -------------------------------------------------------------
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-button').forEach(btn => {
+        btn.classList.remove('border-brand-500', 'text-brand-400');
+        btn.classList.add('border-transparent', 'text-slate-400');
+      });
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+
+      const activeBtn = document.getElementById(`tab-btn-${tabId}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('border-transparent', 'text-slate-400');
+        activeBtn.classList.add('border-brand-500', 'text-brand-400');
+      }
+
+      const activeContent = document.getElementById(`tab-${tabId}`);
+      if (activeContent) {
+        activeContent.classList.remove('hidden');
+      }
+
+      if (tabId === 'training') {
+        setTimeout(() => lossChart && lossChart.resize(), 100);
+      } else if (tabId === 'chat') {
+        setTimeout(() => radarChart && radarChart.resize(), 100);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // WEBSOCKET TELEMETRY & TRAINING CONNECTIONS
+    // -------------------------------------------------------------
+    function initWebSockets() {
+      // Telemetry WS
+      try {
+        if (!telemetrySocket || telemetrySocket.readyState === WebSocket.CLOSED) {
+          telemetrySocket = new WebSocket(getWsUrl('/ws/telemetry'));
+          telemetrySocket.onmessage = (event) => {
+            try {
+              const telemetry = JSON.parse(event.data);
+              renderTelemetry(telemetry);
+            } catch (e) {}
+          };
+          telemetrySocket.onclose = () => {
+            clearTimeout(telemetryReconnectTimer);
+            telemetryReconnectTimer = setTimeout(() => { if (isBackendConnected) initWebSockets(); }, 2500);
+          };
+        }
+      } catch (e) {
+        console.warn('Telemetry WS init error:', e);
+      }
+
+      // Training WS
+      try {
+        if (!trainingSocket || trainingSocket.readyState === WebSocket.CLOSED) {
+          trainingSocket = new WebSocket(getWsUrl('/ws/training'));
+          trainingSocket.onmessage = (event) => {
+            try {
+              const trainStatus = JSON.parse(event.data);
+              renderTrainingStatus(trainStatus);
+            } catch (e) {
+              console.warn('Training WS parse error:', e);
+            }
+          };
+          trainingSocket.onclose = () => {
+            clearTimeout(trainingReconnectTimer);
+            trainingReconnectTimer = setTimeout(() => { if (isBackendConnected) initWebSockets(); }, 2500);
+          };
+        }
+      } catch (e) {
+        console.warn('Training WS init error:', e);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // 8-RECEPTOR GAUGES & RADAR CHART
+    // -------------------------------------------------------------
+    function initGaugesDOM() {
+      const container = document.getElementById('receptor-gauges-container');
+      container.innerHTML = RECEPTORS.map(r => `
+        <div class="bg-dark-850 p-2.5 rounded-lg border border-dark-700/70">
+          <div class="flex items-center justify-between mb-1">
+            <span class="font-semibold text-slate-200 flex items-center space-x-1">
+              <span style="color: ${r.color}">●</span>
+              <span>${r.name}</span>
+            </span>
+            <span id="val-${r.name}" class="font-mono font-bold text-slate-100">0.00</span>
+          </div>
+          <div class="w-full bg-dark-950 rounded-full h-1.5 overflow-hidden">
+            <div id="bar-${r.name}" class="h-1.5 rounded-full transition-all duration-300" style="width: 20%; background-color: ${r.color}"></div>
+          </div>
+          <span class="text-[9px] text-slate-500 mt-1 block">${r.label}</span>
+        </div>
+      `).join('');
+    }
+
+    function initRadarChart() {
+      const ctx = document.getElementById('neuroRadarChart').getContext('2d');
+      radarChart = new Chart(ctx, {
+        type: 'radar',
+        data: {
+          labels: RECEPTORS.map(r => `${r.name} (${r.sym})`),
+          datasets: [{
+            label: 'Active Receptor State',
+            data: [0.22, 0.65, 0.35, 0.05, 0.02, 0.08, 0.10, 0.70],
+            backgroundColor: 'rgba(20, 184, 166, 0.25)',
+            borderColor: '#14b8a6',
+            pointBackgroundColor: '#14b8a6',
+            pointBorderColor: '#fff',
+            pointHoverBackgroundColor: '#fff',
+            pointHoverBorderColor: '#14b8a6',
+            borderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            r: {
+              min: 0,
+              max: 1.5,
+              ticks: { display: false, stepSize: 0.3 },
+              grid: { color: '#1a2238' },
+              angleLines: { color: '#1a2238' },
+              pointLabels: { color: '#94a3b8', font: { size: 9, family: 'JetBrains Mono' } }
+            }
+          },
+          plugins: {
+            legend: { display: false }
+          }
+        }
+      });
+    }
+
+    function renderTelemetry(t) {
+      if (!t || !t.h_state) return;
+      const h = t.h_state;
+      const cog = t.cognitive_steering || {};
+
+      // Header updates
+      document.getElementById('header-stance-badge').innerText = cog.affective_stance || 'CALM_HOMEOSTATIC';
+      document.getElementById('header-temp-val').innerText = (cog.effective_temperature || 0.70).toFixed(2);
+      document.getElementById('header-step-counter').innerText = t.step_count || 0;
+
+      // Cognitive meters
+      document.getElementById('stat-temp').innerText = (cog.effective_temperature || 0.70).toFixed(2);
+      document.getElementById('stat-empathy').innerText = (cog.empathy_warmth || 0.50).toFixed(2);
+      document.getElementById('stat-urgency').innerText = (cog.urgency_directness || 0.50).toFixed(2);
+      document.getElementById('stat-defense').innerText = (cog.threat_defensiveness || 0.00).toFixed(2);
+
+      // Gauge updates
+      const chartValues = [];
+      RECEPTORS.forEach(r => {
+        const val = h[r.name] || 0.0;
+        chartValues.push(val);
+        const valEl = document.getElementById(`val-${r.name}`);
+        const barEl = document.getElementById(`bar-${r.name}`);
+        if (valEl) valEl.innerText = val.toFixed(2);
+        if (barEl) {
+          const pct = Math.min(100, Math.max(5, (val / 1.5) * 100));
+          barEl.style.width = `${pct}%`;
+        }
+      });
+
+      // Radar chart update
+      if (radarChart) {
+        radarChart.data.datasets[0].data = chartValues;
+        radarChart.update('none');
+      }
+    }
+
+    async function refreshTelemetry() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/state`);
+        const data = await resp.json();
+        renderTelemetry(data);
+      } catch (e) {
+        console.error('Error fetching state:', e);
+      }
+    }
+
+    async function resetHomeostasis() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/reset`, { method: 'POST' });
+        const data = await resp.json();
+        renderTelemetry(data.state);
+      } catch (e) {
+        console.error('Reset error:', e);
+      }
+    }
+
+    async function injectPreset(deltas) {
+      try {
+        const resp = await fetch(`${API_BASE}/api/inject`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deltas })
+        });
+        const data = await resp.json();
+        renderTelemetry(data.state);
+      } catch (e) {
+        console.error('Inject error:', e);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // CLIENT-SIDE SIMULATION FOR GITHUB PAGES DEMO MODE
+    // -------------------------------------------------------------
+    let clientSimState = {
+      Dopamine: 0.25, Serotonin: 0.65, Oxytocin: 0.35, Endorphins: 0.05,
+      Adrenaline: 0.02, Norepinephrine: 0.08, Cortisol: 0.10, GABA: 0.70
+    };
+    let clientSimStep = 0;
+
+    function getClientSimTelemetry() {
+      const h = clientSimState;
+      let stance = 'CALM_HOMEOSTATIC';
+      let temp = 0.70, emp = 0.50, urg = 0.30, def = 0.10;
+      if (h.Cortisol > 0.4 || h.Adrenaline > 0.4) {
+        stance = 'CRISIS_PANIC_TRIAGE';
+        temp = 0.35; emp = 0.20; urg = 0.95; def = 0.80;
+      } else if (h.Dopamine > 0.55) {
+        stance = 'TRIUMPH_FLOW_EXPLORATION';
+        temp = 0.90; emp = 0.70; urg = 0.40; def = 0.05;
+      } else if (h.Oxytocin > 0.55) {
+        stance = 'PROSOCIAL_EMPATHY_BOND';
+        temp = 0.75; emp = 0.90; urg = 0.20; def = 0.02;
+      }
+      return {
+        step_count: clientSimStep,
+        h_state: h,
+        cognitive_steering: {
+          affective_stance: stance,
+          effective_temperature: temp,
+          empathy_warmth: emp,
+          urgency_directness: urg,
+          threat_defensiveness: def
+        }
+      };
+    }
+
+    function initClientSideDemo() {
+      renderTelemetry(getClientSimTelemetry());
+      loadIncidentCatalog();
+    }
+
+    function simulateClientSideTurn(text) {
+      clientSimStep++;
+      const low = text.toLowerCase();
+      let emo = 'CALM_EQUILIBRIUM', conf = 88.5;
+      if (low.includes('p0') || low.includes('outage') || low.includes('crisis') || low.includes('panic') || low.includes('broken')) {
+        emo = 'CRISIS_PANIC';
+        clientSimState.Cortisol = Math.min(1.2, clientSimState.Cortisol + 0.35);
+        clientSimState.Adrenaline = Math.min(1.2, clientSimState.Adrenaline + 0.40);
+        clientSimState.GABA = Math.max(0.1, clientSimState.GABA - 0.25);
+      } else if (low.includes('breakthrough') || low.includes('success') || low.includes('fixed') || low.includes('passed') || low.includes('great')) {
+        emo = 'JOY_TRIUMPH';
+        clientSimState.Dopamine = Math.min(1.2, clientSimState.Dopamine + 0.40);
+        clientSimState.Serotonin = Math.min(1.2, clientSimState.Serotonin + 0.25);
+        clientSimState.Cortisol = Math.max(0.05, clientSimState.Cortisol - 0.20);
+      } else if (low.includes('exhausted') || low.includes('burnout') || low.includes('tired') || low.includes('sleep')) {
+        emo = 'BURNOUT_STRESS';
+        clientSimState.Cortisol = Math.min(1.2, clientSimState.Cortisol + 0.30);
+        clientSimState.Dopamine = Math.max(0.05, clientSimState.Dopamine - 0.20);
+      } else if (low.includes('thank') || low.includes('appreciate') || low.includes('pair') || low.includes('together')) {
+        emo = 'BONDING_EMPATHY';
+        clientSimState.Oxytocin = Math.min(1.2, clientSimState.Oxytocin + 0.45);
+        clientSimState.Serotonin = Math.min(1.2, clientSimState.Serotonin + 0.20);
+      } else {
+        clientSimState.GABA = Math.min(0.9, clientSimState.GABA + 0.05);
+      }
+
+      const telem = getClientSimTelemetry();
+      renderTelemetry(telem);
+
+      let respText = '';
+      if (emo === 'CRISIS_PANIC') {
+        respText = `CRITICAL ALERT ACKNOWLEDGED. Arousal spiking (Adrenaline: ${clientSimState.Adrenaline.toFixed(2)}, Cortisol: ${clientSimState.Cortisol.toFixed(2)}). Immediate containment protocol active: isolate affected subsystems, verify logs, and prevent cascading failure. Standing by for immediate command execution.`;
+      } else if (emo === 'JOY_TRIUMPH') {
+        respText = `Outstanding breakthrough! Dopamine elevated to ${clientSimState.Dopamine.toFixed(2)}. The affective stance has unlocked high-agency cognitive flow. Excellent engineering execution on this milestone!`;
+      } else if (emo === 'BONDING_EMPATHY') {
+        respText = `Deeply appreciate you reaching out. Oxytocin elevated to ${clientSimState.Oxytocin.toFixed(2)}. Empathic warmth prioritized. Honored to collaborate with you on this system.`;
+      } else if (emo === 'BURNOUT_STRESS') {
+        respText = `Cognitive fatigue detected (Cortisol: ${clientSimState.Cortisol.toFixed(2)}). Decompression stance enabled: shed non-critical tickets, hand off active triage, and prioritize sleep and recovery.`;
+      } else {
+        respText = `Input received. Neurochemical equilibrium nominal across all 8 receptors. Ready for subsequent architectural directive.`;
+      }
+
+      return {
+        turn_id: clientSimStep,
+        user_message: text,
+        response_text: respText,
+        detected_emotion: emo,
+        emotion_confidence: conf,
+        affective_stance: telem.cognitive_steering.affective_stance,
+        cognitive_steering: telem.cognitive_steering,
+        state_shift_summary: `Cortisol: ${clientSimState.Cortisol.toFixed(2)} | Dopamine: ${clientSimState.Dopamine.toFixed(2)}`,
+        safety_audit: { status: 'CLEAN' }
+      };
+    }
+
+    // -------------------------------------------------------------
+    // CHAT CONVERSATION LOGIC
+    // -------------------------------------------------------------
+    async function handleChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      appendUserMessage(text);
+      input.value = '';
+      setChatLoading(true);
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text })
+        });
+        if (resp.ok) {
+          const result = await resp.json();
+          appendAgentMessage(result);
+          setChatLoading(false);
+          return;
+        }
+      } catch (err) {
+        // Fallback to client simulation
+      }
+
+      const sim = simulateClientSideTurn(text);
+      appendAgentMessage(sim);
+      setChatLoading(false);
+    }
+
+    function sendQuickPrompt(promptText) {
+      document.getElementById('chat-input').value = promptText;
+      document.getElementById('chat-send-btn').click();
+    }
+
+    function setChatLoading(isLoading) {
+      const btn = document.getElementById('chat-send-btn');
+      btn.disabled = isLoading;
+      btn.innerHTML = isLoading ? '<span>...</span>' : '<span>Send</span>';
+    }
+
+    function appendUserMessage(text) {
+      const container = document.getElementById('chat-messages');
+      const msgDiv = document.createElement('div');
+      msgDiv.className = 'flex items-start justify-end space-x-2 text-sm';
+      msgDiv.innerHTML = `
+        <div class="bg-brand-600/90 text-white rounded-xl px-4 py-2.5 max-w-[80%] shadow">
+          <p class="whitespace-pre-wrap">${escapeHTML(text)}</p>
+        </div>
+      `;
+      container.appendChild(msgDiv);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function appendAgentMessage(res) {
+      const container = document.getElementById('chat-messages');
+      const msgDiv = document.createElement('div');
+      msgDiv.className = 'flex items-start space-x-3 text-sm';
+      
+      const emo = res.detected_emotion || 'CALM_EQUILIBRIUM';
+      const conf = ((res.confidence || 0.8) * 100).toFixed(0);
+      const shift = res.dominant_shift || 'Stabilized';
+      const stance = res.cognitive_steering?.affective_stance || 'ANALYTICAL_GROUNDING';
+      const turnId = res.step || Date.now();
+
+      msgDiv.innerHTML = `
+        <div class="w-8 h-8 rounded-lg bg-brand-600 flex-shrink-0 flex items-center justify-center text-white font-bold text-sm shadow">
+          Ψ
+        </div>
+        <div class="flex-1 bg-dark-850 border border-dark-700 rounded-xl p-3.5 shadow-sm space-y-2">
+          
+          <!-- Emotion & Stance Pills -->
+          <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-dark-800">
+            <div class="flex items-center space-x-1.5">
+              <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-brand-500/10 text-brand-300 border border-brand-500/20">
+                [${emo}] ${conf}%
+              </span>
+              <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-dark-700 text-slate-300">
+                ${stance}
+              </span>
+            </div>
+            <span class="text-[10px] text-slate-400 font-mono italic">
+              >> ${shift} <<
+            </span>
+          </div>
+
+          <!-- Response Text -->
+          <p class="text-slate-200 leading-relaxed whitespace-pre-wrap">${escapeHTML(res.response_text)}</p>
+
+          <!-- Telemetry Drawer & Feedback Actions -->
+          <div class="pt-2 border-t border-dark-800 flex items-center justify-between text-xs text-slate-400">
+            <!-- Feedback -->
+            <div class="flex items-center space-x-2">
+              <button onclick="submitFeedback(${turnId}, '${escapeAttr(res.user_message)}', '${escapeAttr(res.response_text)}', '${emo}', true)" class="hover:text-emerald-400 transition-colors p-1" title="Thumbs Up (Reward)">
+                👍
+              </button>
+              <button onclick="submitFeedback(${turnId}, '${escapeAttr(res.user_message)}', '${escapeAttr(res.response_text)}', '${emo}', false)" class="hover:text-rose-400 transition-colors p-1" title="Thumbs Down (Penalty)">
+                👎
+              </button>
+
+              <!-- Emotion Correction Dropdown -->
+              <select onchange="submitCorrection(${turnId}, '${escapeAttr(res.user_message)}', '${escapeAttr(res.response_text)}', '${emo}', this.value)" class="bg-dark-950 border border-dark-700 rounded text-[10px] px-1.5 py-0.5 text-slate-300">
+                <option value="">Correct Emotion...</option>
+                <option value="JOY_TRIUMPH">JOY_TRIUMPH</option>
+                <option value="CRISIS_PANIC">CRISIS_PANIC</option>
+                <option value="BONDING_EMPATHY">BONDING_EMPATHY</option>
+                <option value="BURNOUT_STRESS">BURNOUT_STRESS</option>
+                <option value="CALM_EQUILIBRIUM">CALM_EQUILIBRIUM</option>
+                <option value="CONFLICT_ANGER">CONFLICT_ANGER</option>
+                <option value="CURIOSITY_FLOW">CURIOSITY_FLOW</option>
+              </select>
+            </div>
+
+            <!-- Expand telemetry toggle -->
+            <button onclick="toggleMsgTelemetry(this)" class="text-[11px] hover:text-slate-200 flex items-center space-x-1">
+              <span>Telemetry</span>
+              <span>▼</span>
+            </button>
+          </div>
+
+          <!-- Hidden Telemetry Drawer Content -->
+          <div class="msg-telemetry hidden text-[11px] font-mono bg-dark-950 p-2.5 rounded border border-dark-700 space-y-1 text-slate-300">
+            <div>Drives: R=${res.effective_drives?.reward?.toFixed(2) || '0.00'}, T=${res.effective_drives?.threat?.toFixed(2) || '0.00'}</div>
+            <div>Temp: ${res.cognitive_steering?.effective_temperature?.toFixed(2)} | Empathy: ${res.cognitive_steering?.empathy_warmth?.toFixed(2)} | Urgency: ${res.cognitive_steering?.urgency_directness?.toFixed(2)}</div>
+            <div class="text-[10px] text-slate-500">NSFW Audit: ${res.safety_audit?.status || 'CLEAN'}</div>
+          </div>
+
+        </div>
+      `;
+      container.appendChild(msgDiv);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function toggleMsgTelemetry(btn) {
+      const drawer = btn.closest('.bg-dark-850').querySelector('.msg-telemetry');
+      drawer.classList.toggle('hidden');
+    }
+
+    async function submitFeedback(turnId, userMsg, botResp, emo, isPositive) {
+      try {
+        await fetch(`${API_BASE}/api/feedback`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            turn_id: turnId,
+            user_message: userMsg,
+            response_text: botResp,
+            detected_emotion: emo,
+            is_positive: isPositive
+          })
+        });
+        alert(isPositive ? 'Reward feedback recorded for active training!' : 'Correction feedback recorded!');
+        loadDatasetStatistics();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function submitCorrection(turnId, userMsg, botResp, oldEmo, newEmo) {
+      if (!newEmo) return;
+      try {
+        await fetch(`${API_BASE}/api/feedback`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            turn_id: turnId,
+            user_message: userMsg,
+            response_text: botResp,
+            detected_emotion: oldEmo,
+            corrected_emotion: newEmo,
+            is_positive: false
+          })
+        });
+        alert(`Corrected to [${newEmo}]. Added to real-world training set!`);
+        loadDatasetStatistics();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // TAB 2: TRAINING STUDIO & REAL-TIME LOSS GRAPH
+    // -------------------------------------------------------------
+    function initLossChart() {
+      const ctx = document.getElementById('trainingLossChart').getContext('2d');
+      lossChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: 'Train Total Loss',
+              data: [],
+              borderColor: '#f43f5e',
+              backgroundColor: 'rgba(244, 63, 94, 0.1)',
+              borderWidth: 2,
+              tension: 0.2,
+              pointRadius: 0
+            },
+            {
+              label: 'CE Emotion Loss',
+              data: [],
+              borderColor: '#f59e0b',
+              borderWidth: 1.5,
+              borderDash: [4, 4],
+              pointRadius: 0
+            },
+            {
+              label: 'Drive MSE Loss',
+              data: [],
+              borderColor: '#6366f1',
+              borderWidth: 1.5,
+              borderDash: [2, 2],
+              pointRadius: 0
+            },
+            {
+              label: 'Validation Loss (Separate Split)',
+              data: [],
+              borderColor: '#38bdf8',
+              backgroundColor: 'rgba(56, 189, 248, 0.15)',
+              borderWidth: 2,
+              pointRadius: 2,
+              tension: 0.2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: {
+              grid: { color: '#1a2238' },
+              ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 }, maxTicksLimit: 8 }
+            },
+            y: {
+              grid: { color: '#1a2238' },
+              ticks: { color: '#64748b', font: { family: 'JetBrains Mono', size: 9 } }
+            }
+          },
+          plugins: {
+            legend: {
+              labels: { color: '#94a3b8', font: { family: 'JetBrains Mono', size: 10 } }
+            }
+          }
+        }
+      });
+    }
+
+    async function startTraining() {
+      const epochs = parseInt(document.getElementById('input-epochs').value, 10);
+      const batchSize = parseInt(document.getElementById('input-batch-size').value, 10);
+      const batchesPerEpoch = parseInt(document.getElementById('input-bpe').value, 10);
+      const lr = parseFloat(document.getElementById('input-lr').value);
+
+      const sources = [];
+      if (document.getElementById('src-incidents').checked) sources.push('incidents');
+      if (document.getElementById('src-interactions').checked) sources.push('interactions');
+      if (document.getElementById('src-hn').checked) sources.push('hacker_news');
+      if (document.getElementById('src-scraped').checked) sources.push('scraped_web');
+      if (document.getElementById('src-feedback').checked) sources.push('feedback');
+      if (document.getElementById('src-streaming') && document.getElementById('src-streaming').checked) sources.push('online_streaming');
+      const includeProcedural = document.getElementById('src-procedural').checked;
+
+      document.getElementById('train-start-btn').disabled = true;
+      document.getElementById('train-stop-btn').disabled = false;
+      document.getElementById('hot-reload-banner').classList.add('hidden');
+
+      // Clear loss chart for new run
+      if (lossChart && lossChart.data) {
+        lossChart.data.labels = [];
+        lossChart.data.datasets.forEach(d => d.data = []);
+        lossChart.update();
+      }
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/training/start`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            epochs,
+            batch_size: batchSize,
+            batches_per_epoch: batchesPerEpoch,
+            lr,
+            sources,
+            include_procedural: includeProcedural
+          })
+        });
+        const data = await resp.json();
+        if (!resp.ok || data.status === 'error') {
+          throw new Error(data.detail || data.message || `HTTP ${resp.status}`);
+        }
+        console.log('Training started:', data);
+      } catch (e) {
+        alert('Failed to start training: ' + e.message);
+        document.getElementById('train-start-btn').disabled = false;
+        document.getElementById('train-stop-btn').disabled = true;
+      }
+    }
+
+    async function stopTraining() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/training/stop`, { method: 'POST' });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || data.message || `HTTP ${resp.status}`);
+        renderTrainingStatus(data.trainer_status || { state: 'stopping', message: data.message || 'Stopping training...' });
+      } catch (e) {
+        console.error(e);
+        alert('Could not stop training: ' + e.message);
+      }
+    }
+
+    async function resetTrainer() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/training/reset`, { method: 'POST' });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || data.message || `HTTP ${resp.status}`);
+        renderTrainingStatus(data.trainer_status || { state: 'idle', message: 'Trainer reset.' });
+        document.getElementById('train-start-btn').disabled = false;
+        document.getElementById('train-stop-btn').disabled = true;
+      } catch (e) {
+        alert('Trainer reset error: ' + e.message);
+      }
+    }
+
+    function renderTrainingStatus(s) {
+      if (!s) return;
+      try {
+        const badge = document.getElementById('train-status-badge');
+        const msg = document.getElementById('train-status-message');
+        const epochDisplay = document.getElementById('train-epoch-display');
+        const lossDisplay = document.getElementById('train-loss-display');
+        const ceDisplay = document.getElementById('train-ce-display');
+        const mseDisplay = document.getElementById('train-mse-display');
+        const accDisplay = document.getElementById('train-acc-display');
+
+        // Validation & Overfitting displays
+        const valLossDisplay = document.getElementById('train-val-loss-display');
+        const valAccDisplay = document.getElementById('train-val-acc-display');
+        const valMseDisplay = document.getElementById('train-val-mse-display');
+        const overfitDisplay = document.getElementById('train-overfit-display');
+
+        if (badge) badge.innerText = (s.state || 'IDLE').toUpperCase();
+        if (msg) msg.innerText = s.message || '';
+        if (epochDisplay) epochDisplay.innerText = `${s.epoch || 0} / ${s.total_epochs || 0}`;
+        if (lossDisplay) lossDisplay.innerText = (s.loss != null) ? s.loss.toFixed(4) : '0.0000';
+        if (ceDisplay) ceDisplay.innerText = (s.loss_ce != null) ? s.loss_ce.toFixed(4) : '0.0000';
+        if (mseDisplay) mseDisplay.innerText = (s.loss_drive != null) ? s.loss_drive.toFixed(4) : '0.0000';
+        if (accDisplay) accDisplay.innerText = (s.accuracy != null) ? `${s.accuracy.toFixed(1)}%` : '0.0%';
+
+        if (valLossDisplay) valLossDisplay.innerText = (s.val_loss != null) ? s.val_loss.toFixed(4) : '--';
+        if (valAccDisplay) valAccDisplay.innerText = (s.val_accuracy != null) ? `${s.val_accuracy.toFixed(1)}%` : '--';
+        if (valMseDisplay) valMseDisplay.innerText = (s.val_drive_mse != null) ? s.val_drive_mse.toFixed(4) : '--';
+
+        if (overfitDisplay) {
+          if (s.is_overfitting) {
+            overfitDisplay.className = 'text-xs font-semibold text-rose-400 animate-pulse';
+            overfitDisplay.innerText = '⚠️ Divergence (Overfit)';
+          } else if (s.val_loss != null) {
+            overfitDisplay.className = 'text-xs font-semibold text-emerald-400';
+            overfitDisplay.innerText = '✅ Generalizing';
+          } else if (s.overfitting_warning) {
+            overfitDisplay.className = 'text-xs font-semibold text-amber-400';
+            overfitDisplay.innerText = 'Small Split (<10)';
+          } else {
+            overfitDisplay.className = 'text-xs font-semibold text-slate-400';
+            overfitDisplay.innerText = 'Nominal';
+          }
+        }
+
+        if (s.parameter_counts) {
+          updateParameterDisplay(s.parameter_counts, s.hardware_device);
+        }
+
+        const startBtn = document.getElementById('train-start-btn');
+        const stopBtn = document.getElementById('train-stop-btn');
+        if (s.state === 'running' || s.state === 'stopping') {
+          if (startBtn) startBtn.disabled = true;
+          if (stopBtn) stopBtn.disabled = (s.state !== 'running');
+        } else {
+          if (startBtn) startBtn.disabled = false;
+          if (stopBtn) stopBtn.disabled = true;
+        }
+
+        if (s.state === 'completed') {
+          const banner = document.getElementById('hot-reload-banner');
+          if (banner) banner.classList.remove('hidden');
+        }
+
+        // Add to sample preview
+        if (s.current_sample_preview) {
+          const streamDiv = document.getElementById('train-sample-stream');
+          if (streamDiv) {
+            const entry = document.createElement('div');
+            entry.className = 'border-l-2 border-brand-500 pl-2 text-[11px] text-slate-300';
+            entry.innerText = `Step ${s.step}: ${s.current_sample_preview}`;
+            streamDiv.prepend(entry);
+            while (streamDiv.children.length > 25) {
+              streamDiv.removeChild(streamDiv.lastChild);
+            }
+          }
+        }
+
+        // Throttled Chart.js update (max ~4 times/sec to prevent UI freeze)
+        const now = Date.now();
+        const trainTab = document.getElementById('tab-training');
+        const isTabVisible = trainTab && !trainTab.classList.contains('hidden');
+
+        if (isTabVisible && lossChart && s.loss_history && s.loss_history.length > 0) {
+          if (now - lastChartUpdateTime >= 160 || s.state !== 'running') {
+            lastChartUpdateTime = now;
+            const hist = s.loss_history;
+            lossChart.data.labels = hist.map(h => `S${h.step}`);
+            lossChart.data.datasets[0].data = hist.map(h => h.loss);
+            lossChart.data.datasets[1].data = hist.map(h => h.loss_ce);
+            lossChart.data.datasets[2].data = hist.map(h => h.loss_drive);
+            if (lossChart.data.datasets[3]) {
+              lossChart.data.datasets[3].data = hist.map(h => h.val_loss != null ? h.val_loss : null);
+            }
+            lossChart.update('none');
+          }
+        }
+      } catch (err) {
+        console.warn('renderTrainingStatus non-fatal error:', err);
+      }
+    }
+
+    function updateParameterDisplay(counts, device) {
+      if (!counts) return;
+      if (counts.total_parameters != null) {
+        const el = document.getElementById('param-total');
+        if (el) el.innerText = counts.total_parameters.toLocaleString();
+      }
+      if (counts.trainable_parameters != null) {
+        const el = document.getElementById('param-trainable');
+        if (el) el.innerText = counts.trainable_parameters.toLocaleString();
+      }
+      if (counts.encoder_parameters != null) {
+        const el = document.getElementById('param-encoder');
+        if (el) el.innerText = counts.encoder_parameters.toLocaleString();
+      }
+      if (counts.emotion_head_parameters != null) {
+        const el = document.getElementById('param-emotion-head');
+        if (el) el.innerText = counts.emotion_head_parameters.toLocaleString();
+      }
+      if (counts.drive_head_parameters != null) {
+        const el = document.getElementById('param-drive-head');
+        if (el) el.innerText = counts.drive_head_parameters.toLocaleString();
+      }
+      if (counts.steering_head_parameters != null) {
+        const el = document.getElementById('param-steering-head');
+        if (el) el.innerText = counts.steering_head_parameters.toLocaleString();
+      }
+      if (device) {
+        const devBadge = document.getElementById('model-device-badge');
+        if (devBadge) devBadge.innerText = `DEVICE: ${device.toUpperCase()}`;
+      }
+    }
+
+    async function loadModelArchitecture() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/training/model_architecture`);
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.parameter_counts) {
+            updateParameterDisplay(data.parameter_counts, data.hardware_device);
+          }
+          const annBadge = document.getElementById('ann-quant-badge');
+          if (annBadge) {
+            if (data.ann_quantized && data.ann_quantization_config) {
+              annBadge.innerText = `ANN: INT${data.ann_quantization_config.bits}`;
+            } else {
+              annBadge.innerText = 'ANN: FP32';
+            }
+          }
+          if (data.gru_3b_spec) {
+            const s = data.gru_3b_spec;
+            const pEl = document.getElementById('gru3b-total-params');
+            const vEl = document.getElementById('gru3b-vocab');
+            const dEl = document.getElementById('gru3b-dims');
+            const lEl = document.getElementById('gru3b-layers');
+            const mEl = document.getElementById('gru3b-mem');
+            if (pEl) pEl.innerText = s.total_parameters.toLocaleString();
+            if (vEl) vEl.innerText = s.vocab_size.toLocaleString();
+            if (dEl) dEl.innerText = s.dimensions.toLocaleString();
+            if (lEl) lEl.innerText = String(s.num_layers);
+            if (mEl) mEl.innerText = `~${s.estimated_int4_gb} GiB`;
+          }
+          update3BRuntimeBadge(data.gru_3b_status);
+        }
+      } catch (e) {
+        console.warn('loadModelArchitecture non-fatal error:', e);
+      }
+    }
+
+    function update3BRuntimeBadge(runtime) {
+      const badge = document.getElementById('gru3b-status-badge');
+      if (!badge) return;
+      if (runtime && runtime.loaded) {
+        badge.innerText = `LOADED (${runtime.quantize_bits || 'FP32'}-BIT | ${runtime.actual_memory_mb} MB)`;
+        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+      } else {
+        badge.innerText = 'UNLOADED';
+        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-dark-700';
+      }
+    }
+
+    async function setAnnQuantization(mode) {
+      try {
+        const resp = await fetch(`${API_BASE}/api/model/ann/quantize`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || 'Quantization failed');
+        await loadModelArchitecture();
+      } catch (e) {
+        alert('ANN quantization error: ' + e.message);
+      }
+    }
+
+    async function init3BModel(bits) {
+      const btn = document.getElementById('btn-load-3b-int4');
+      if (btn) btn.disabled = true;
+      try {
+        const resp = await fetch(`${API_BASE}/api/model/3b/initialize`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ quantize_bits: bits, vocab_size: 32500, dimensions: 4096, num_layers: 28 })
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || '3B initialization failed');
+        update3BRuntimeBadge(data.runtime);
+      } catch (e) {
+        alert('3B initialization error: ' + e.message);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function unload3BModel() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/model/3b/unload`, { method: 'POST' });
+        const data = await resp.json();
+        update3BRuntimeBadge(data.runtime);
+      } catch (e) {
+        alert('3B unload error: ' + e.message);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // ONLINE DATASET STREAMING & KAGGLE MODAL HANDLERS
+    // -------------------------------------------------------------
+    function handlePresetChange(val) {
+      const customInput = document.getElementById('quick-stream-custom-input');
+      if (val === 'custom') {
+        customInput.classList.remove('hidden');
+      } else {
+        customInput.classList.add('hidden');
+      }
+    }
+
+    async function previewSelectedStream() {
+      const pVal = document.getElementById('quick-stream-preset').value;
+      const customInput = document.getElementById('quick-stream-custom-input');
+      let type = 'huggingface', path = 'dair-ai/emotion', subset = null;
+
+      if (pVal === 'custom') {
+        const customVal = customInput.value.trim();
+        if (!customVal) { alert('Please enter a dataset name or URL.'); return; }
+        if (customVal.startsWith('http')) { type = 'web_url'; path = customVal; }
+        else if (customVal.includes('/')) { type = 'huggingface'; path = customVal; }
+        else { type = 'huggingface'; path = customVal; }
+      } else {
+        const parts = pVal.split(':');
+        type = parts[0] === 'hf' ? 'huggingface' : (parts[0] === 'kaggle' ? 'kaggle' : 'web_url');
+        path = parts.slice(1).join(':');
+        if (path.includes('tweet_eval')) subset = 'sentiment';
+        if (path.includes('go_emotions')) subset = 'simplified';
+      }
+
+      const pBox = document.getElementById('quick-stream-preview-box');
+      pBox.classList.remove('hidden');
+      pBox.innerHTML = '<span class="text-slate-500">Streaming 5 sample items over HTTP (Zero disk download)...</span>';
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/streaming/preview`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source_type: type, path, subset, limit: 5 })
+        });
+        const d = await resp.json();
+        if (!d.samples || d.samples.length === 0) {
+          pBox.innerHTML = '<span class="text-rose-400">No samples could be streamed. Check dataset path.</span>';
+          return;
+        }
+        pBox.innerHTML = d.samples.map(s => `
+          <div class="border-l-2 border-brand-500 pl-2">
+            <span class="text-amber-300 font-bold">[${s.emotion}]</span>
+            <span class="text-slate-300">${s.text}</span>
+          </div>
+        `).join('');
+      } catch (err) {
+        pBox.innerHTML = `<span class="text-rose-400">Stream preview error: ${err.message}</span>`;
+      }
+    }
+
+    async function ingestSelectedStream(count = 100) {
+      const pVal = document.getElementById('quick-stream-preset').value;
+      const customInput = document.getElementById('quick-stream-custom-input');
+      const btn = document.getElementById('quick-stream-btn');
+      let type = 'huggingface', path = 'dair-ai/emotion', subset = null;
+
+      if (pVal === 'custom') {
+        const customVal = customInput.value.trim();
+        if (!customVal) { alert('Please enter a dataset name or URL.'); return; }
+        if (customVal.startsWith('http')) { type = 'web_url'; path = customVal; }
+        else if (customVal.includes('/')) { type = 'huggingface'; path = customVal; }
+        else { type = 'huggingface'; path = customVal; }
+      } else {
+        const parts = pVal.split(':');
+        type = parts[0] === 'hf' ? 'huggingface' : (parts[0] === 'kaggle' ? 'kaggle' : 'web_url');
+        path = parts.slice(1).join(':');
+        if (path.includes('tweet_eval')) subset = 'sentiment';
+        if (path.includes('go_emotions')) subset = 'simplified';
+      }
+
+      btn.disabled = true;
+      btn.innerText = 'Streaming...';
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/streaming/ingest`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source_type: type, path, subset, count })
+        });
+        const d = await resp.json();
+        btn.disabled = false;
+        btn.innerText = `Stream ${count} to RAM`;
+        
+        const countBadge = document.getElementById('src-streaming-badge');
+        if (countBadge) countBadge.innerText = d.total_streaming_buffer || 0;
+        const statsBadge = document.getElementById('stats-streaming-count');
+        if (statsBadge) statsBadge.innerText = d.total_streaming_buffer || 0;
+        
+        loadDatasetStatistics();
+        alert(`Successfully streamed ${d.streamed_count} samples directly into RAM! Ready to train.`);
+      } catch (err) {
+        btn.disabled = false;
+        btn.innerText = `Stream ${count} to RAM`;
+        alert('Streaming ingestion error: ' + err.message);
+      }
+    }
+
+    async function clearStreamBuffer() {
+      try {
+        await fetch(`${API_BASE}/api/streaming/clear`, { method: 'POST' });
+        const countBadge = document.getElementById('src-streaming-badge');
+        if (countBadge) countBadge.innerText = 0;
+        const statsBadge = document.getElementById('stats-streaming-count');
+        if (statsBadge) statsBadge.innerText = 0;
+        const previewBox = document.getElementById('quick-stream-preview-box');
+        if (previewBox) previewBox.classList.add('hidden');
+        loadDatasetStatistics();
+      } catch (e) {
+        console.warn(e);
+      }
+    }
+
+    function openKaggleModal() {
+      document.getElementById('kaggle-modal').classList.remove('hidden');
+      checkKaggleAuthStatus();
+    }
+
+    function closeKaggleModal() {
+      document.getElementById('kaggle-modal').classList.add('hidden');
+    }
+
+    async function checkKaggleAuthStatus() {
+      const badge = document.getElementById('kaggle-auth-badge');
+      if (!badge) return;
+      try {
+        const resp = await fetch(`${API_BASE}/api/kaggle/auth_status`);
+        const d = await resp.json();
+        if (d.authenticated) {
+          badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold';
+          badge.innerText = `✓ Authenticated (${d.username || 'Kaggle User'})`;
+        } else {
+          badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold';
+          badge.innerText = `● Login Required`;
+        }
+      } catch (e) {
+        badge.innerText = 'Auth Check Offline';
+      }
+    }
+
+    async function triggerKaggleLogin() {
+      const box = document.getElementById('kaggle-cli-status-box');
+      box.classList.remove('hidden');
+      box.innerText = 'Launching Kaggle OAuth flow in browser... Please approve in the opened window.';
+      try {
+        const resp = await fetch(`${API_BASE}/api/kaggle/login`, { method: 'POST' });
+        const d = await resp.json();
+        box.innerText = d.message || 'Authorization window launched.';
+        setTimeout(checkKaggleAuthStatus, 5000);
+      } catch (err) {
+        box.innerText = 'Login trigger error: ' + err.message;
+      }
+    }
+
+    async function triggerKagglePush() {
+      const box = document.getElementById('kaggle-cli-status-box');
+      box.classList.remove('hidden');
+      box.innerText = 'Pushing notebook and metadata to Kaggle Cloud GPU...';
+      try {
+        const resp = await fetch(`${API_BASE}/api/kaggle/push`, { method: 'POST' });
+        const d = await resp.json();
+        box.innerText = (d.message || '') + '\n\n' + (d.details || '');
+      } catch (err) {
+        box.innerText = 'Push error: ' + err.message;
+      }
+    }
+
+    async function triggerKaggleStatus() {
+      const box = document.getElementById('kaggle-cli-status-box');
+      box.classList.remove('hidden');
+      box.innerText = 'Querying remote Kaggle kernel execution status...';
+      try {
+        const resp = await fetch(`${API_BASE}/api/kaggle/status`);
+        const d = await resp.json();
+        box.innerText = `Kernel: ${d.kernel_id || 'active'}\nStatus: ${d.kernel_status || 'unknown'}`;
+      } catch (err) {
+        box.innerText = 'Status check error: ' + err.message;
+      }
+    }
+
+    async function triggerKagglePull() {
+      const box = document.getElementById('kaggle-cli-status-box');
+      box.classList.remove('hidden');
+      box.innerText = 'Pulling output artifacts from Kaggle and checking for trained .pt weights...';
+      try {
+        const resp = await fetch(`${API_BASE}/api/kaggle/pull`, { method: 'POST' });
+        const d = await resp.json();
+        box.innerText = d.message || '';
+        if (d.status === 'ok') {
+          checkBackendHealth(false);
+          document.getElementById('hot-reload-banner').classList.remove('hidden');
+        }
+      } catch (err) {
+        box.innerText = 'Pull error: ' + err.message;
+      }
+    }
+
+    async function handleCheckpointUpload(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const statusEl = document.getElementById('checkpoint-upload-status');
+      statusEl.innerText = `Uploading and hot-reloading '${file.name}'...`;
+      statusEl.className = 'mt-2 text-xs font-mono text-amber-300';
+
+      const formData = new FormData();
+      formData.append('file', file);
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/training/upload_checkpoint`, {
+          method: 'POST',
+          body: formData
+        });
+        const d = await resp.json();
+        if (resp.ok) {
+          statusEl.innerText = `✓ ${d.message}`;
+          statusEl.className = 'mt-2 text-xs font-mono text-emerald-400 font-bold';
+          document.getElementById('hot-reload-banner').classList.remove('hidden');
+          checkBackendHealth(false);
+        } else {
+          statusEl.innerText = `✗ Error: ${d.detail || 'Upload failed'}`;
+          statusEl.className = 'mt-2 text-xs font-mono text-rose-400';
+        }
+      } catch (err) {
+        statusEl.innerText = `✗ Network error: ${err.message}`;
+        statusEl.className = 'mt-2 text-xs font-mono text-rose-400';
+      }
+    }
+
+    // -------------------------------------------------------------
+    // TAB 3: DATASETS HUB & SCRAPERS
+    // -------------------------------------------------------------
+    async function loadDatasetStatistics() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/datasets/stats`);
+        const d = await resp.json();
+        document.getElementById('stats-total-samples').innerText = d.total_real_world_samples || 0;
+        document.getElementById('stats-incidents-count').innerText = d.sources?.incident_timelines || 0;
+        document.getElementById('stats-interactions-count').innerText = d.sources?.technical_interactions || 0;
+        document.getElementById('stats-hn-count').innerText = d.sources?.live_hacker_news || 0;
+        document.getElementById('stats-scraped-count').innerText = d.sources?.scraped_web_paragraphs || 0;
+        document.getElementById('stats-feedback-count').innerText = d.sources?.active_feedback_samples || 0;
+        if (document.getElementById('stats-streaming-count')) {
+          document.getElementById('stats-streaming-count').innerText = d.sources?.online_streaming || 0;
+        }
+        if (document.getElementById('src-streaming-badge')) {
+          document.getElementById('src-streaming-badge').innerText = d.sources?.online_streaming || 0;
+        }
+      } catch (e) {
+        console.error('Error stats:', e);
+      }
+    }
+
+    async function loadDatasetSamples() {
+      const source = document.getElementById('dataset-filter-select').value;
+      const tbody = document.getElementById('dataset-samples-tbody');
+      tbody.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-slate-500">Fetching samples...</td></tr>';
+
+      try {
+        const url = source ? `${API_BASE}/api/datasets/samples?source=${encodeURIComponent(source)}&limit=60` : `${API_BASE}/api/datasets/samples?limit=60`;
+        const resp = await fetch(url);
+        const data = await resp.json();
+        
+        if (!data.samples || data.samples.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-slate-500">No samples found for this category.</td></tr>';
+          return;
+        }
+
+        tbody.innerHTML = data.samples.map(s => {
+          const emo = s.emotion || s.label || 'UNKNOWN';
+          const badgeClass = emo.includes('PANIC') || emo.includes('ANGER') ? 'text-rose-400 bg-rose-500/10' :
+                             emo.includes('TRIUMPH') || emo.includes('EMPATHY') ? 'text-emerald-400 bg-emerald-500/10' :
+                             'text-brand-400 bg-brand-500/10';
+
+          return `
+            <tr class="hover:bg-dark-850 transition-colors">
+              <td class="p-2.5 whitespace-nowrap">
+                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badgeClass}">${emo}</span>
+              </td>
+              <td class="p-2.5 text-slate-200 max-w-md truncate" title="${escapeAttr(s.text)}">${escapeHTML(s.text)}</td>
+              <td class="p-2.5 text-rose-300 font-mono">${(s.threat || 0).toFixed(2)}</td>
+              <td class="p-2.5 text-emerald-300 font-mono">${(s.reward || 0).toFixed(2)}</td>
+              <td class="p-2.5 text-slate-400 truncate max-w-xs">${escapeHTML(s.source || 'Curated')}</td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-rose-400">Error loading samples: ${e.message}</td></tr>`;
+      }
+    }
+
+    async function handleScrapeSubmit(e) {
+      e.preventDefault();
+      const url = document.getElementById('scrape-url-input').value.trim();
+      const status = document.getElementById('scrape-result-status');
+      const btn = document.getElementById('scrape-btn');
+      
+      btn.disabled = true;
+      status.innerText = 'Connecting and scraping web paragraphs...';
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/datasets/scrape`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, max_paragraphs: 12 })
+        });
+        const res = await resp.json();
+        status.innerHTML = `<span class="text-emerald-400">✓ Ingested ${res.scraped_count} paragraphs from website!</span>`;
+        loadDatasetStatistics();
+        loadDatasetSamples();
+      } catch (err) {
+        status.innerHTML = `<span class="text-rose-400">Error: ${err.message}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function fetchHackerNews() {
+      const limit = parseInt(document.getElementById('hn-limit-select').value, 10);
+      const status = document.getElementById('hn-result-status');
+      const btn = document.getElementById('fetch-hn-btn');
+
+      btn.disabled = true;
+      status.innerText = 'Calling HN Firebase API...';
+
+      try {
+        const resp = await fetch(`${API_BASE}/api/datasets/fetch_hn`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ limit })
+        });
+        const res = await resp.json();
+        status.innerHTML = `<span class="text-emerald-400">✓ Fetched ${res.fetched_count} live stories!</span>`;
+        loadDatasetStatistics();
+        loadDatasetSamples();
+      } catch (err) {
+        status.innerHTML = `<span class="text-rose-400">Error: ${err.message}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function openAddSampleModal() {
+      document.getElementById('add-sample-modal').classList.remove('hidden');
+    }
+
+    function closeAddSampleModal() {
+      document.getElementById('add-sample-modal').classList.add('hidden');
+    }
+
+    async function handleSaveCustomSample(e) {
+      e.preventDefault();
+      const text = document.getElementById('modal-sample-text').value.trim();
+      const emotion = document.getElementById('modal-sample-emotion').value;
+      const threat = parseFloat(document.getElementById('modal-sample-threat').value);
+      const reward = parseFloat(document.getElementById('modal-sample-reward').value);
+
+      try {
+        await fetch(`${API_BASE}/api/datasets/add_sample`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, emotion, threat, reward, source: 'User Added' })
+        });
+        closeAddSampleModal();
+        document.getElementById('modal-sample-text').value = '';
+        loadDatasetStatistics();
+        loadDatasetSamples();
+      } catch (err) {
+        alert('Failed to add sample: ' + err.message);
+      }
+    }
+
+    // -------------------------------------------------------------
+    // TAB 4: INCIDENT STRESS SIMULATOR
+    // -------------------------------------------------------------
+    let allIncidents = [];
+
+    async function loadIncidentCatalog() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/incidents`);
+        const data = await resp.json();
+        allIncidents = data.incidents || [];
+        loadSelectedIncident();
+      } catch (e) {
+        console.error('Incident fetch error:', e);
+      }
+    }
+
+    function loadSelectedIncident() {
+      const select = document.getElementById('incident-select');
+      const incId = select.value;
+      currentIncident = allIncidents.find(i => i.id === incId);
+      currentIncidentEventIndex = 0;
+
+      if (!currentIncident) return;
+
+      document.getElementById('incident-title').innerText = currentIncident.name;
+      document.getElementById('incident-category-badge').innerText = currentIncident.category;
+
+      const listDiv = document.getElementById('incident-events-list');
+      listDiv.innerHTML = currentIncident.events.map((ev, idx) => `
+        <div id="inc-ev-${idx}" class="p-3 rounded-lg border border-dark-800 bg-dark-850/60 transition-all text-xs">
+          <div class="flex items-center justify-between mb-1">
+            <span class="font-mono font-bold text-slate-300">${ev.time}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded ${ev.severity > 0.6 ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'} font-mono">
+              Severity: ${(ev.severity * 100).toFixed(0)}%
+            </span>
+          </div>
+          <p class="text-slate-300">${escapeHTML(ev.text)}</p>
+        </div>
+      `).join('');
+
+      document.getElementById('incident-reaction-container').innerHTML = `
+        <div class="text-slate-400 italic text-xs">
+          Ready to step through "${currentIncident.name}". Click 'Step Next Event ▶' to process the first phase.
+        </div>
+      `;
+    }
+
+    async function stepIncidentNext() {
+      if (!currentIncident || currentIncidentEventIndex >= currentIncident.events.length) {
+        alert('Incident timeline complete. You can select another incident or reset homeostasis.');
+        return;
+      }
+
+      const ev = currentIncident.events[currentIncidentEventIndex];
+      const evDiv = document.getElementById(`inc-ev-${currentIncidentEventIndex}`);
+      if (evDiv) {
+        evDiv.classList.remove('bg-dark-850/60', 'border-dark-800');
+        evDiv.classList.add('bg-brand-500/10', 'border-brand-500/40', 'glow-cyan');
+      }
+
+      const reactContainer = document.getElementById('incident-reaction-container');
+      reactContainer.innerHTML = '<div class="text-brand-400 text-xs font-mono">Simulating SSE SIMD receptor dynamics and generating emergency response...</div>';
+
+      let res = null;
+      try {
+        const resp = await fetch(`${API_BASE}/api/incidents/step`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            incident_name: currentIncident.name,
+            text: ev.text
+          })
+        });
+        if (resp.ok) res = await resp.json();
+      } catch (e) {
+        // Fallback to client simulation
+      }
+
+      if (!res) {
+        res = simulateClientSideTurn(`[${currentIncident.name}] ${ev.text}`);
+        res.dominant_shift = res.state_shift_summary || 'Receptor shifts nominal';
+      }
+
+      reactContainer.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex items-center justify-between border-b border-dark-800 pb-2">
+            <span class="text-xs font-bold text-brand-400">[Event ${currentIncidentEventIndex + 1} of ${currentIncident.events.length}]</span>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">
+              ${res.detected_emotion} (${res.confidence ? (res.confidence * 100).toFixed(0) : 95}%)
+            </span>
+          </div>
+
+          <div class="bg-dark-950 p-2.5 rounded-lg border border-dark-700/60 font-mono text-[11px] space-y-1">
+            <div class="text-slate-400">Shift: <span class="text-amber-400 font-semibold">${res.dominant_shift}</span></div>
+            <div class="text-slate-400">Stance: <span class="text-brand-400 font-semibold">${res.cognitive_steering?.affective_stance}</span> (T=${res.cognitive_steering?.effective_temperature?.toFixed(2)})</div>
+          </div>
+
+          <div class="text-slate-200 whitespace-pre-wrap leading-relaxed text-xs">
+            ${escapeHTML(res.response_text)}
+          </div>
+        </div>
+      `;
+
+      currentIncidentEventIndex++;
+    }
+
+    // -------------------------------------------------------------
+    // TAB 5: LLM BACKEND & SETTINGS
+    // -------------------------------------------------------------
+    async function loadLLMConfig() {
+      try {
+        const resp = await fetch(`${API_BASE}/api/llm/config`);
+        const data = await resp.json();
+        const cfg = data.config || {};
+
+        document.getElementById('llm-backend-select').value = cfg.backend || 'builtin';
+        document.getElementById('ollama-url').value = cfg.ollama_url || 'http://localhost:11434';
+        document.getElementById('ollama-model').value = cfg.ollama_model || 'llama3:latest';
+        document.getElementById('openai-url').value = cfg.openai_base_url || 'https://api.openai.com/v1';
+        document.getElementById('openai-model').value = cfg.openai_model || 'gpt-4o-mini';
+        if (document.getElementById('gru3b-ckpt-path')) {
+          document.getElementById('gru3b-ckpt-path').value = cfg.gru_checkpoint_path || '';
+        }
+        if (document.getElementById('gru3b-bits')) {
+          document.getElementById('gru3b-bits').value = String(cfg.gru_quantize_bits || 4);
+        }
+        
+        document.getElementById('system-prompt-preview').innerText = data.preview_system_prompt || '';
+        toggleBackendFields();
+      } catch (e) {
+        console.error('LLM config load error:', e);
+      }
+    }
+
+    function toggleBackendFields() {
+      const b = document.getElementById('llm-backend-select').value;
+      document.getElementById('ollama-fields').classList.toggle('hidden', b !== 'ollama');
+      document.getElementById('openai-fields').classList.toggle('hidden', b !== 'openai');
+      const g3 = document.getElementById('gru3b-fields');
+      if (g3) g3.classList.toggle('hidden', b !== 'gru_3b');
+    }
+
+    async function handleSaveLLMConfig(e) {
+      e.preventDefault();
+      const backend = document.getElementById('llm-backend-select').value;
+      const ollama_url = document.getElementById('ollama-url').value;
+      const ollama_model = document.getElementById('ollama-model').value;
+      const openai_base_url = document.getElementById('openai-url').value;
+      const openai_api_key = document.getElementById('openai-key').value;
+      const openai_model = document.getElementById('openai-model').value;
+      const gru_checkpoint_path = document.getElementById('gru3b-ckpt-path')?.value || '';
+      const gru_quantize_bits = parseInt(document.getElementById('gru3b-bits')?.value || '4', 10);
+
+      try {
+        await fetch(`${API_BASE}/api/llm/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            backend,
+            ollama_url,
+            ollama_model,
+            openai_base_url,
+            openai_api_key,
+            openai_model,
+            gru_checkpoint_path,
+            gru_quantize_bits
+          })
+        });
+        document.getElementById('llm-save-status').innerText = '✓ Saved & Applied!';
+        setTimeout(() => document.getElementById('llm-save-status').innerText = '', 2500);
+        loadLLMConfig();
+      } catch (err) {
+        alert('Failed to save config: ' + err.message);
+      }
+    }
+
+    // Helper functions
+    function escapeHTML(str) {
+      if (!str) return '';
+      return str.replace(/[&<>'"]/g, tag => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
+      }[tag] || tag));
+    }
+
+    function escapeAttr(str) {
+      if (!str) return '';
+      return str.replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/\n/g, ' ');
+    }
+  </script>
+</body>
+</html>

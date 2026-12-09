@@ -1,0 +1,32 @@
+[
+  {
+    "id": "custom_1793282978190",
+    "text": "You are an arshole",
+    "emotion": "CALM_EQUILIBRIUM",
+    "emotion_idx": 4,
+    "threat": 0.25,
+    "reward": 0.5,
+    "source": "User Added",
+    "timestamp": 1793282978.1905754
+  },
+  {
+    "id": "custom_1793282978192",
+    "text": "You are an arshole",
+    "emotion": "CALM_EQUILIBRIUM",
+    "emotion_idx": 4,
+    "threat": 0.25,
+    "reward": 0.5,
+    "source": "User Added",
+    "timestamp": 1793282978.1920435
+  },
+  {
+    "id": "custom_1793282978198",
+    "text": "You are an arshole",
+    "emotion": "CALM_EQUILIBRIUM",
+    "emotion_idx": 4,
+    "threat": 0.25,
+    "reward": 0.5,
+    "source": "User Added",
+    "timestamp": 1793282978.1987884
+  }
+]

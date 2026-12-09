@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.qodo/
+.pytest_cache/
+*.o
+.env
+.DS_Store
+Thumbs.db
+Password manager/
+*.key
+*.db
+*.sqlite3
+*.pt
+*.dll
+*.bin
+llm_backend_config.json
+live_emotional_state.json
+user_feedback_dataset.json
+kaggle_deployment/output/
+data/
+
