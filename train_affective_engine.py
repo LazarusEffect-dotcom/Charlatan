@@ -5,8 +5,10 @@ Trains the Neuromodulated LLM Bridge and Steering Vectors on Real-World Datasets
 Utilizes the x86-64 SSE SIMD Assembly Core (neural.s / neural_core.dll).
 """
 
+import argparse
 import os
 import sys
+import tempfile
 import time
 import json
 import torch
@@ -38,20 +40,22 @@ class TrainableAffectiveSteeringEngine(nn.Module):
         # Assembly acceleration engine
         self.assembly_engine = AssemblyReceptorEngine.get_instance()
 
-        # Trainable adaptive projection heads
+        # Trainable adaptive projection heads (consumes both 8-receptor state and bridge steering vector)
         self.cognitive_head = nn.Sequential(
-            nn.Linear(8, 32),
+            nn.Linear(8 + d_model, 32),
             nn.SiLU(),
             nn.Linear(32, 6) # [temperature, entropy_beta, memory_bw, prosocial, buffering, defensiveness]
         )
 
     def forward_assembly_step(self, h_prev: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
-        """Executes hardware-accelerated SIMD update via assembly DLL."""
-        return self.assembly_engine.step_torch(h_prev, x, dt=self.rnn.dt)
+        """Executes differentiable RK4 ODE update via receptor integrator."""
+        return self.assembly_engine.step_torch_differentiable(h_prev, x, dt=self.rnn.dt)
 
     def forward_cognitive_prediction(self, h: torch.Tensor) -> torch.Tensor:
-        """Predicts cognitive steering parameters from the 8-receptor vector."""
-        return torch.sigmoid(self.cognitive_head(h))
+        """Predicts cognitive steering parameters jointly from receptor state and residual steering bridge."""
+        steer_vec = self.bridge.generate_steering_vector(h)
+        combined = torch.cat([h, steer_vec], dim=-1)
+        return torch.sigmoid(self.cognitive_head(combined))
 
 
 def train_model(epochs: int = 25, lr: float = 0.003, use_live_web_data: bool = True):
@@ -88,9 +92,12 @@ def train_model(epochs: int = 25, lr: float = 0.003, use_live_web_data: bool = T
     start_time = time.time()
     history_loss = []
 
+    if not corpus:
+        raise ValueError("Training corpus is empty; cannot train affective engine.")
+
     for epoch in range(1, epochs + 1):
         epoch_loss = 0.0
-        h_current = model.rnn.h_baseline.unsqueeze(0).clone() # [1, 8]
+        h_current = model.rnn.h_baseline.unsqueeze(0).clone().requires_grad_(True) # [1, 8]
 
         for sample in corpus:
             optimizer.zero_grad()
@@ -102,12 +109,10 @@ def train_model(epochs: int = 25, lr: float = 0.003, use_live_web_data: bool = T
 
             x_t = torch.tensor([[r_target, t_target]], dtype=torch.float32)
 
-            # Continuous state step via SIMD Assembly
+            # Differentiable continuous state step
             h_next = model.forward_assembly_step(h_current, x_t)
 
             # Supervised / Self-Consistency Target Formulation
-            # Under high threat (T): temperature should rise/sharpen, defensiveness should rise, memory should throttle
-            # Under high reward (R): prosocial and calm should rise
             target_temp = 0.6 + 0.8 * float(t_target)
             target_beta = 1.0 - 0.5 * float(t_target) # Attention sharpening
             target_mem_bw = max(0.1, 1.0 - 0.7 * float(t_target))
@@ -126,7 +131,7 @@ def train_model(epochs: int = 25, lr: float = 0.003, use_live_web_data: bool = T
             optimizer.step()
 
             epoch_loss += loss.item()
-            h_current = h_next.detach()
+            h_current = h_next.detach().requires_grad_(True)
 
         avg_loss = epoch_loss / len(corpus)
         history_loss.append(avg_loss)
@@ -139,17 +144,48 @@ def train_model(epochs: int = 25, lr: float = 0.003, use_live_web_data: bool = T
     elapsed = time.time() - start_time
     print(f"\nTraining completed in {elapsed:.2f}s! Final Mean Squared Error: {history_loss[-1]:.6f}")
 
-    # Save trained checkpoint
+    # Save trained checkpoint atomically
     save_path = "trained_affective_engine.pt"
-    torch.save({
-        "model_state_dict": model.state_dict(),
-        "final_loss": history_loss[-1],
-        "epochs": epochs
-    }, save_path)
+    dest_dir = os.path.dirname(os.path.abspath(save_path)) or "."
+    fd, tmp_path = tempfile.mkstemp(prefix=".ckpt_", suffix=".tmp", dir=dest_dir)
+    os.close(fd)
+    try:
+        torch.save({
+            "model_state_dict": model.state_dict(),
+            "final_loss": history_loss[-1],
+            "epochs": epochs
+        }, tmp_path)
+        os.replace(tmp_path, save_path)
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise
     print(f"Model checkpoint saved successfully to: {save_path}")
 
     return model
 
 
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Train the legacy affective steering engine on real-world datasets."
+    )
+    parser.add_argument("--epochs", type=int, default=30, help="Number of training epochs")
+    parser.add_argument("--lr", type=float, default=0.003, help="Learning rate")
+    parser.add_argument(
+        "--no-live-web",
+        action="store_true",
+        help="Disable live Hacker News web feed ingestion during training",
+    )
+    args = parser.parse_args()
+    train_model(
+        epochs=args.epochs,
+        lr=args.lr,
+        use_live_web_data=not args.no_live_web,
+    )
+
+
 if __name__ == "__main__":
-    train_model(epochs=30, use_live_web_data=True)
+    main()

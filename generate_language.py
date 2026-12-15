@@ -12,7 +12,7 @@ import torch
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-from bpe_tokenizer import ASSISTANT, EOS_ID, SYSTEM, USER
+from bpe_tokenizer import ASSISTANT, EOS_ID, SPECIAL_TOKENS, SYSTEM, USER
 from transformer_language_model import TransformerLanguageModel
 
 
@@ -57,9 +57,11 @@ def respond(
         top_p=top_p,
         no_repeat_penalty_ids=exempt_ids,
     )
-    decoded = tokenizer.decode(generated, skip_special_tokens=True)
-    for marker in (USER, ASSISTANT, SYSTEM):
+    decoded = tokenizer.decode(generated, skip_special_tokens=False)
+    for marker in (USER, ASSISTANT, SYSTEM, "<eos>"):
         decoded = decoded.split(marker)[0]
+    for sp in SPECIAL_TOKENS:
+        decoded = decoded.replace(sp, "")
     return decoded.strip()
 
 

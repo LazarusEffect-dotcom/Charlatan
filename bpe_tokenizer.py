@@ -41,6 +41,7 @@ class BPETokenizer:
 
     def __init__(self, tokenizer: Tokenizer) -> None:
         self._tokenizer = tokenizer
+        self._whitespace_or_punct_cache: Optional[frozenset[int]] = None
         self._verify_special_tokens()
 
     def _verify_special_tokens(self) -> None:
@@ -105,12 +106,23 @@ class BPETokenizer:
 
         Used to exempt spaces, newlines, and punctuation from repetition penalties.
         """
-        exempt: Set[int] = set(FORBIDDEN_GEN_IDS) | {EOS_ID}
-        for tid in range(len(SPECIAL_TOKENS), self.vocab_size):
-            piece = self._tokenizer.decode([tid], skip_special_tokens=True)
-            if not any(ch.isalnum() for ch in piece):
-                exempt.add(tid)
-        return exempt
+        if self._whitespace_or_punct_cache is None:
+            exempt: Set[int] = set(FORBIDDEN_GEN_IDS) | {EOS_ID}
+            for tid in range(len(SPECIAL_TOKENS), self.vocab_size):
+                piece = self._tokenizer.decode([tid], skip_special_tokens=True)
+                if not any(ch.isalnum() for ch in piece):
+                    exempt.add(tid)
+            self._whitespace_or_punct_cache = frozenset(exempt)
+        return set(self._whitespace_or_punct_cache)
+
+    @staticmethod
+    def sanitize_content(text: str) -> str:
+        """Neutralize literal special/control tokens inside untrusted chat text."""
+        cleaned = str(text)
+        for tok in SPECIAL_TOKENS:
+            if tok in cleaned:
+                cleaned = cleaned.replace(tok, f"{tok[0]} {tok[1:-1]} {tok[-1]}")
+        return cleaned
 
     def format_chat_prompt(
         self,
@@ -125,26 +137,37 @@ class BPETokenizer:
         If `max_seq_len` is provided, older history turns are dropped from the front
         while keeping `[BOS_ID]` and any `<|system|>` block intact.
         """
+        if max_seq_len is not None and int(max_seq_len) <= 1:
+            return [BOS_ID] if int(max_seq_len) >= 1 else []
+
+        safe_sys = ""
         sys_ids: List[int] = []
         if system_prompt and str(system_prompt).strip():
-            sys_ids = self.encode(f"{SYSTEM}\n{str(system_prompt).strip()}\n")
+            safe_sys = self.sanitize_content(str(system_prompt).strip())
+            sys_ids = self.encode(f"{SYSTEM}\n{safe_sys}\n")
 
-        user_ids = self.encode(f"{USER}\n{str(user_text).strip()}\n{ASSISTANT}\n")
+        safe_user = self.sanitize_content(str(user_text).strip())
+        user_ids = self.encode(f"{USER}\n{safe_user}\n{ASSISTANT}\n")
 
         turn_blocks: List[List[int]] = []
         if history:
             for turn in history:
                 role = str(turn.get("role", "user")).lower()
-                content = str(turn.get("content", "")).strip()
+                content = self.sanitize_content(str(turn.get("content", "")).strip())
                 if not content:
                     continue
                 if role == "assistant":
-                    marker = ASSISTANT
+                    # Match Stage-2 SFT formatting (`finetune_lora.py`): `<|assistant|>\n{content}<eos>\n`
+                    blk = (
+                        self.encode(f"{ASSISTANT}\n")
+                        + self.encode(content, add_eos=True)
+                        + self.encode("\n")
+                    )
+                    turn_blocks.append(blk)
                 elif role == "system":
-                    marker = SYSTEM
+                    turn_blocks.append(self.encode(f"{SYSTEM}\n{content}\n"))
                 else:
-                    marker = USER
-                turn_blocks.append(self.encode(f"{marker}\n{content}\n"))
+                    turn_blocks.append(self.encode(f"{USER}\n{content}\n"))
 
         if max_seq_len is None:
             hist_ids = [tid for blk in turn_blocks for tid in blk]
@@ -153,12 +176,38 @@ class BPETokenizer:
         budget = max(1, int(max_seq_len) - 1)  # reserve 1 slot for BOS_ID
         fixed_tail = user_ids
         if len(sys_ids) + len(fixed_tail) > budget:
-            keep_user = max(1, budget - min(len(sys_ids), budget // 2))
-            if len(fixed_tail) > keep_user:
-                fixed_tail = fixed_tail[-keep_user:]
-            rem_for_sys = max(0, budget - len(fixed_tail))
-            sys_ids = sys_ids[:rem_for_sys]
-            return [BOS_ID] + sys_ids + fixed_tail
+            # Preserve exact role boundary markers (<|system|>, <|user|>, <|assistant|>)
+            # and truncate only message bodies so headers are never sliced or fused.
+            sys_prefix = self.encode(f"{SYSTEM}\n")
+            sys_body = self.encode(safe_sys) if safe_sys else []
+            nl = self.encode("\n")
+            user_prefix = self.encode(f"{USER}\n")
+            user_body = self.encode(safe_user) if safe_user else []
+            asst_suffix = self.encode(f"\n{ASSISTANT}\n")
+
+            if len(user_prefix) + len(asst_suffix) > budget:
+                if len(asst_suffix) <= budget:
+                    return [BOS_ID] + asst_suffix
+                bare_asst = self.encode(f"{ASSISTANT}\n")
+                if len(bare_asst) <= budget:
+                    return [BOS_ID] + bare_asst
+                return [BOS_ID] + bare_asst[:budget]
+
+            body_budget = budget - len(user_prefix) - len(asst_suffix)
+            kept_sys: List[int] = []
+            if safe_sys:
+                sys_overhead = len(sys_prefix) + len(nl)
+                full_sys_len = sys_overhead + len(sys_body)
+                min_user_need = min(len(user_body), body_budget - (body_budget // 2))
+                avail_for_sys = min(full_sys_len, body_budget - min_user_need)
+                if avail_for_sys > sys_overhead:
+                    k_sys = min(len(sys_body), avail_for_sys - sys_overhead)
+                    if k_sys > 0:
+                        kept_sys = sys_prefix + sys_body[:k_sys] + nl
+
+            rem_for_user = max(0, body_budget - len(kept_sys))
+            kept_user_body = user_body[-rem_for_user:] if rem_for_user > 0 else []
+            return [BOS_ID] + kept_sys + user_prefix + kept_user_body + asst_suffix
 
         remaining = budget - len(sys_ids) - len(fixed_tail)
         kept_blocks: List[List[int]] = []

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,7 +13,10 @@ from typing import Any, Dict, Generator, List, Optional
 class AutonomousMemory:
     def __init__(self, db_path: str = "data/agi_memory.sqlite3"):
         self.db_path = str(db_path)
-        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._memory_conn: Optional[sqlite3.Connection] = None
+        if self.db_path != ":memory:":
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as c:
             c.executescript(
                 "CREATE TABLE IF NOT EXISTS conversations(id INTEGER PRIMARY KEY, conversation_id TEXT, role TEXT, content TEXT, created REAL); "
@@ -22,16 +26,28 @@ class AutonomousMemory:
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection, None, None]:
-        conn = sqlite3.connect(self.db_path)
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+        with self._lock:
+            if self.db_path == ":memory:":
+                if self._memory_conn is None:
+                    self._memory_conn = sqlite3.connect(":memory:", check_same_thread=False)
+                with self._memory_conn:
+                    yield self._memory_conn
+                return
+            conn = sqlite3.connect(self.db_path, timeout=30.0)
+            try:
+                conn.execute("PRAGMA busy_timeout=30000")
+                conn.execute("PRAGMA journal_mode=WAL")
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
 
     def close(self) -> None:
         """Explicit hook for resource cleanup."""
-        pass
+        with self._lock:
+            if self._memory_conn is not None:
+                self._memory_conn.close()
+                self._memory_conn = None
 
     def add_turn(self, conversation_id: str, role: str, content: str) -> None:
         if role not in {"user", "assistant", "system"}:
@@ -61,7 +77,9 @@ class AutonomousMemory:
             )
 
     def retrieve(self, user_key: str, query: str, limit: int = 5) -> List[Dict[str, Any]]:
-        terms = set(re.findall(r"\w+", query.lower()))
+        terms = set(re.findall(r"\w+", str(query or "").lower()))
+        if not terms:
+            return []
         with self._db() as c:
             rows = c.execute(
                 "SELECT id,content,importance FROM memories WHERE user_key=? ORDER BY updated DESC LIMIT 500",
@@ -70,12 +88,14 @@ class AutonomousMemory:
         scored = []
         for mid, content, importance in rows:
             words = set(re.findall(r"\w+", content.lower()))
-            score = len(terms & words) / max(1, len(terms | words)) + float(importance) * 0.05
+            overlap = len(terms & words)
+            if overlap == 0:
+                continue
+            score = overlap / max(1, len(terms | words)) + float(importance) * 0.05
             scored.append((score, mid, content))
         return [
             {"id": i, "content": t, "score": s}
-            for s, i, t in sorted(scored, reverse=True)[:limit]
-            if s > 0
+            for s, i, t in sorted(scored, reverse=True)[: max(1, int(limit))]
         ]
 
     def delete_memory(self, memory_id: int, user_key: str) -> None:

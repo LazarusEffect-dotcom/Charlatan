@@ -7,22 +7,87 @@ Stores and retrieves:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional, Sequence
+from typing import Any, Callable, Dict, Generator, List, Optional, Sequence, Set, Tuple
+
+_STOPWORDS = frozenset(
+    {
+        "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from",
+        "has", "have", "he", "her", "his", "i", "in", "is", "it", "its", "me",
+        "my", "of", "on", "or", "our", "she", "so", "that", "the", "their",
+        "them", "there", "they", "this", "to", "us", "was", "we", "were",
+        "what", "when", "where", "which", "who", "why", "will", "with", "you",
+        "your", "do", "does", "did", "can", "could", "should", "would", "how",
+    }
+)
+
+
+def _cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    if na <= 1e-12 or nb <= 1e-12:
+        return 0.0
+    return float(dot / (na * nb))
+
+
+def _derive_embedder_space(embedder: Optional[Callable[[str], Sequence[float]]]) -> Optional[str]:
+    """Derive a restart-stable identifier for an embedding space (changes when model weights change)."""
+    if embedder is None:
+        return None
+    owner = getattr(embedder, "__self__", None)
+    qual = getattr(embedder, "__qualname__", type(embedder).__qualname__)
+    mod = getattr(embedder, "__module__", type(embedder).__module__)
+    base_name = f"{mod}.{qual}"
+    if owner is not None and hasattr(owner, "state_dict"):
+        try:
+            sd = owner.state_dict()
+            h = hashlib.sha256(base_name.encode("utf-8"))
+            for key in sorted(sd.keys()):
+                tensor = sd[key]
+                h.update(key.encode("utf-8"))
+                h.update(str(tuple(tensor.shape)).encode("utf-8"))
+                # Deterministic lightweight digest of tensor values across restarts
+                flat = tensor.detach().cpu().float().reshape(-1)
+                if flat.numel() > 0:
+                    sample = flat[:16] if flat.numel() <= 32 else flat[:: max(1, flat.numel() // 16)][:16]
+                    h.update(f"{float(flat.sum().item()):.6f}:{float(sample.norm().item()):.6f}".encode("utf-8"))
+            return f"{base_name}:{h.hexdigest()[:16]}"
+        except Exception:
+            pass
+    return base_name
 
 
 class MemoryEngine:
-    """SQLite-backed Memory Engine for preferences, episodic memories, and dialogue history."""
+    """SQLite-backed Memory Engine for preferences, episodic memories, dialogue history, and session affect."""
 
-    def __init__(self, db_path: str | Path = "data/memory_engine.sqlite3") -> None:
+    def __init__(
+        self,
+        db_path: str | Path = "data/memory_engine.sqlite3",
+        embedder: Optional[Callable[[str], Sequence[float]]] = None,
+        embedder_id: Optional[str] = None,
+    ) -> None:
         self.db_path = str(db_path)
-        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._memory_conn: Optional[sqlite3.Connection] = None
+        space = str(embedder_id).strip() if embedder_id else _derive_embedder_space(embedder)
+        self._encoder_state: Tuple[Optional[Callable[[str], Sequence[float]]], Optional[str]] = (
+            embedder,
+            space,
+        )
+        self._failed_backfill_ids: Set[int] = set()
+        if self.db_path != ":memory:":
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as conn:
             conn.executescript(
                 """
@@ -45,6 +110,8 @@ class MemoryEngine:
                     importance REAL DEFAULT 0.5,
                     emotion TEXT DEFAULT 'CALM_EQUILIBRIUM',
                     valence REAL DEFAULT 0.0,
+                    embedding_json TEXT,
+                    embedding_space TEXT,
                     created REAL NOT NULL,
                     updated REAL NOT NULL
                 );
@@ -58,20 +125,101 @@ class MemoryEngine:
                     h_state_json TEXT,
                     created REAL NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS session_affect_state (
+                    user_key TEXT NOT NULL,
+                    conversation_id TEXT NOT NULL,
+                    h_state_json TEXT NOT NULL,
+                    h_prev_json TEXT,
+                    last_emotion TEXT DEFAULT 'CALM_EQUILIBRIUM',
+                    step_count INTEGER DEFAULT 0,
+                    updated REAL NOT NULL,
+                    PRIMARY KEY (user_key, conversation_id)
+                );
                 CREATE INDEX IF NOT EXISTS idx_prefs_user ON user_preferences(user_key);
                 CREATE INDEX IF NOT EXISTS idx_mem_user ON memories(user_key, updated);
                 CREATE INDEX IF NOT EXISTS idx_conv_id ON conversations(conversation_id, id);
+                CREATE INDEX IF NOT EXISTS idx_conv_user_id ON conversations(user_key, conversation_id, id);
                 """
             )
+            # Safely migrate existing SQLite DBs missing newer columns (idempotent across concurrent workers)
+            def _ensure_column(table: str, col_name: str, col_def: str) -> None:
+                existing = {row[1] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+                if col_name not in existing:
+                    try:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def}")
+                    except sqlite3.OperationalError as exc:
+                        if "duplicate column name" not in str(exc).lower():
+                            raise
+
+            _ensure_column("memories", "embedding_json", "TEXT")
+            _ensure_column("memories", "embedding_space", "TEXT")
+            _ensure_column("session_affect_state", "h_prev_json", "TEXT")
+
+    @property
+    def embedder(self) -> Optional[Callable[[str], Sequence[float]]]:
+        return self._encoder_state[0]
+
+    @property
+    def embedder_space(self) -> Optional[str]:
+        return self._encoder_state[1]
+
+    def set_embedder(
+        self,
+        embedder: Optional[Callable[[str], Sequence[float]]],
+        embedder_id: Optional[str] = None,
+    ) -> None:
+        space = str(embedder_id).strip() if embedder_id else _derive_embedder_space(embedder)
+        with self._lock:
+            self._encoder_state = (embedder, space)
+            self._failed_backfill_ids.clear()
+
+    @staticmethod
+    def _extract_terms(text: str) -> set:
+        raw = set(re.findall(r"\w+", str(text or "").lower()))
+        return {t for t in raw if t not in _STOPWORDS}
+
+    @staticmethod
+    def _run_embedder(
+        embedder: Optional[Callable[[str], Sequence[float]]], text: str
+    ) -> Optional[List[float]]:
+        if embedder is None:
+            return None
+        try:
+            vec = embedder(text)
+            if vec is not None and len(vec) > 0:
+                return [float(v) for v in vec]
+        except Exception:
+            pass
+        return None
+
+    def _compute_embedding(self, text: str) -> Optional[List[float]]:
+        embedder, _ = self._encoder_state
+        return self._run_embedder(embedder, text)
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection, None, None]:
-        conn = sqlite3.connect(self.db_path)
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+        with self._lock:
+            if self.db_path == ":memory:":
+                if self._memory_conn is None:
+                    self._memory_conn = sqlite3.connect(":memory:", check_same_thread=False)
+                with self._memory_conn:
+                    yield self._memory_conn
+                return
+            conn = sqlite3.connect(self.db_path, timeout=30.0)
+            try:
+                conn.execute("PRAGMA busy_timeout=30000")
+                conn.execute("PRAGMA journal_mode=WAL")
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
+
+    def close(self) -> None:
+        """Close persistent in-memory SQLite connection if open."""
+        with self._lock:
+            if self._memory_conn is not None:
+                self._memory_conn.close()
+                self._memory_conn = None
 
     # ------------------------------------------------------------------
     # User Preferences
@@ -201,6 +349,8 @@ class MemoryEngine:
         importance: float = 0.6,
         emotion: str = "CALM_EQUILIBRIUM",
         valence: float = 0.0,
+        embedding: Optional[Sequence[float]] = None,
+        embedding_space: Optional[str] = None,
     ) -> int:
         text = str(content or "").strip()
         if not text:
@@ -208,14 +358,31 @@ class MemoryEngine:
         uk = str(user_key).strip() or "local_user"
         imp = max(0.0, min(1.0, float(importance)))
         val = max(-1.0, min(1.0, float(valence)))
+        # Capture encoder callback and space atomically once for this operation
+        embedder, cur_space = self._encoder_state
+        explicit_space = str(embedding_space).strip() if embedding_space else None
+        if embedding is not None and len(embedding) > 0 and explicit_space:
+            emb_vec: Optional[List[float]] = [float(v) for v in embedding]
+            emb_space: Optional[str] = explicit_space
+        elif embedder is not None:
+            # Never assume an untyped caller vector matches the active encoder's space
+            emb_vec = self._run_embedder(embedder, text)
+            emb_space = cur_space if emb_vec is not None else None
+        elif embedding is not None and len(embedding) > 0:
+            emb_vec = [float(v) for v in embedding]
+            emb_space = "explicit_untyped"
+        else:
+            emb_vec = None
+            emb_space = None
+        emb_json = json.dumps(emb_vec) if emb_vec is not None else None
         now = time.time()
         with self._db() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO memories(user_key, content, category, importance, emotion, valence, created, updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO memories(user_key, content, category, importance, emotion, valence, embedding_json, embedding_space, created, updated)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (uk, text, str(category), imp, str(emotion), val, now, now),
+                (uk, text, str(category), imp, str(emotion), val, emb_json, emb_space, now, now),
             )
             return int(cur.lastrowid)
 
@@ -227,33 +394,105 @@ class MemoryEngine:
         current_emotion: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         uk = str(user_key).strip() or "local_user"
-        q_terms = set(re.findall(r"\w+", str(query or "").lower()))
+        q_terms = self._extract_terms(query)
+        # Capture one immutable encoder snapshot for query, comparison, and backfill
+        embedder, cur_space = self._encoder_state
+        q_emb = self._run_embedder(embedder, query)
         now = time.time()
-        with self._db() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, content, category, importance, emotion, valence, created, updated
+        sql_parts = [
+            """
+            SELECT id, content, category, importance, emotion, valence, embedding_json, embedding_space, created, updated
+            FROM (
+                SELECT id, content, category, importance, emotion, valence, embedding_json, embedding_space, created, updated
                 FROM memories
                 WHERE user_key=?
                 ORDER BY updated DESC
                 LIMIT 500
-                """,
-                (uk,),
-            ).fetchall()
+            )
+            """,
+            """
+            SELECT id, content, category, importance, emotion, valence, embedding_json, embedding_space, created, updated
+            FROM memories
+            WHERE user_key=? AND importance >= 0.85
+            """,
+        ]
+        sql_params: List[Any] = [uk, uk]
+        if q_terms:
+            top_terms = sorted(q_terms, key=len, reverse=True)[:8]
+            like_clauses = []
+            for term in top_terms:
+                escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                like_clauses.append("LOWER(content) LIKE ? ESCAPE '\\'")
+                sql_params.append(f"%{escaped}%")
+            sql_parts.append(
+                f"""
+                SELECT id, content, category, importance, emotion, valence, embedding_json, embedding_space, created, updated
+                FROM (
+                    SELECT id, content, category, importance, emotion, valence, embedding_json, embedding_space, created, updated
+                    FROM memories
+                    WHERE user_key=? AND ({" OR ".join(like_clauses)})
+                    ORDER BY updated DESC
+                    LIMIT 200
+                )
+                """
+            )
+            # Insert user_key param right before the LIKE params for this branch
+            sql_params.insert(len(sql_params) - len(top_terms), uk)
+
+        with self._db() as conn:
+            rows = conn.execute("\nUNION\n".join(sql_parts), tuple(sql_params)).fetchall()
+
+        with self._lock:
+            failed_snapshot = set(self._failed_backfill_ids)
 
         scored: List[tuple] = []
-        for mid, content, category, importance, emotion, valence, created, updated in rows:
-            m_terms = set(re.findall(r"\w+", str(content).lower()))
+        backfill_updates: List[tuple] = []
+        newly_failed: Set[int] = set()
+        backfill_attempts = 0
+        max_backfill_per_query = 32
+        for mid, content, category, importance, emotion, valence, emb_json, emb_space, created, updated in rows:
+            m_terms = self._extract_terms(content)
             overlap_count = len(q_terms & m_terms) if q_terms else 0
-            if overlap_count == 0 and float(importance) < 0.75:
+
+            semantic_sim = 0.0
+            if q_emb is not None:
+                m_emb: Optional[List[float]] = None
+                has_matching_space = (emb_space == cur_space)
+                if emb_json and has_matching_space:
+                    try:
+                        parsed_emb = json.loads(emb_json)
+                        if isinstance(parsed_emb, list) and len(parsed_emb) > 0:
+                            m_emb = [float(v) for v in parsed_emb]
+                    except (ValueError, TypeError):
+                        m_emb = None
+                if (
+                    m_emb is None
+                    and int(mid) not in failed_snapshot
+                    and backfill_attempts < max_backfill_per_query
+                ):
+                    backfill_attempts += 1
+                    m_emb = self._run_embedder(embedder, content)
+                    if m_emb is not None:
+                        backfill_updates.append((json.dumps(m_emb), cur_space, int(mid)))
+                    else:
+                        # Defer retries on rows that fail embedding so later rows are not starved
+                        newly_failed.add(int(mid))
+                if m_emb is not None:
+                    semantic_sim = max(0.0, _cosine_similarity(q_emb, m_emb))
+
+            # Filter out unrelated low/medium-importance memories; keep high-importance core facts (>=0.85)
+            # or memories matching lexically or semantically.
+            if overlap_count == 0 and semantic_sim < 0.35 and float(importance) < 0.85:
                 continue
+
             jaccard = overlap_count / max(1, len(q_terms | m_terms))
             recall = overlap_count / max(1, len(q_terms)) if q_terms else 0.0
             lexical = 0.55 * jaccard + 0.45 * recall
+            relevance = (0.55 * lexical + 0.45 * semantic_sim) if q_emb is not None else lexical
             age_days = max(0.0, (now - float(updated)) / 86400.0)
             recency_boost = 0.05 * math.exp(-age_days / 30.0)
             emo_boost = 0.08 if (current_emotion and emotion == current_emotion) else 0.0
-            score = lexical + 0.20 * float(importance) + recency_boost + emo_boost
+            score = relevance + 0.20 * float(importance) + recency_boost + emo_boost
             scored.append(
                 (
                     score,
@@ -264,15 +503,30 @@ class MemoryEngine:
                         "importance": float(importance),
                         "emotion": str(emotion),
                         "valence": float(valence),
+                        "semantic_similarity": round(float(semantic_sim), 4),
                         "score": round(float(score), 4),
                     },
                 )
             )
+        if newly_failed:
+            with self._lock:
+                self._failed_backfill_ids.update(newly_failed)
+        if backfill_updates:
+            try:
+                with self._db() as conn:
+                    conn.executemany(
+                        "UPDATE memories SET embedding_json=?, embedding_space=? WHERE id=?",
+                        backfill_updates,
+                    )
+            except sqlite3.Error:
+                pass
         scored.sort(key=lambda item: item[0], reverse=True)
-        return [item[1] for item in scored[: max(1, int(limit))]]
+        safe_limit = max(1, min(500, int(limit)))
+        return [item[1] for item in scored[:safe_limit]]
 
     def list_memories(self, user_key: str, limit: int = 50) -> List[Dict[str, Any]]:
         uk = str(user_key).strip() or "local_user"
+        safe_limit = max(1, min(500, int(limit)))
         with self._db() as conn:
             rows = conn.execute(
                 """
@@ -282,7 +536,7 @@ class MemoryEngine:
                 ORDER BY id DESC
                 LIMIT ?
                 """,
-                (uk, int(limit)),
+                (uk, safe_limit),
             ).fetchall()
         return [
             {
@@ -322,6 +576,8 @@ class MemoryEngine:
     ) -> int:
         if role not in {"user", "assistant", "system"}:
             raise ValueError(f"Invalid role: {role!r}")
+        cid = str(conversation_id).strip() or "default"
+        uk = str(user_key).strip() or "local_user"
         h_json = json.dumps(h_state) if h_state is not None else None
         now = time.time()
         with self._db() as conn:
@@ -331,8 +587,8 @@ class MemoryEngine:
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
-                    str(conversation_id),
-                    str(user_key).strip() or "local_user",
+                    cid,
+                    uk,
                     role,
                     str(content),
                     str(emotion) if emotion is not None else None,
@@ -342,18 +598,38 @@ class MemoryEngine:
             )
             return int(cur.lastrowid)
 
-    def get_recent_turns(self, conversation_id: str, limit: int = 12) -> List[Dict[str, Any]]:
+    def get_recent_turns(
+        self,
+        conversation_id: str,
+        limit: int = 12,
+        user_key: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        cid = str(conversation_id).strip() or "default"
+        safe_limit = max(1, min(500, int(limit)))
         with self._db() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, role, content, emotion, h_state_json, created
-                FROM conversations
-                WHERE conversation_id=?
-                ORDER BY id DESC
-                LIMIT ?
-                """,
-                (str(conversation_id), int(limit)),
-            ).fetchall()
+            if user_key is not None:
+                uk = str(user_key).strip() or "local_user"
+                rows = conn.execute(
+                    """
+                    SELECT id, role, content, emotion, h_state_json, created
+                    FROM conversations
+                    WHERE conversation_id=? AND user_key=?
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (cid, uk, safe_limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, role, content, emotion, h_state_json, created
+                    FROM conversations
+                    WHERE conversation_id=?
+                    ORDER BY id DESC
+                    LIMIT ?
+                    """,
+                    (cid, safe_limit),
+                ).fetchall()
         out = []
         for r in reversed(rows):
             out.append(
@@ -369,22 +645,40 @@ class MemoryEngine:
         return out
 
     def search_conversations(
-        self, conversation_id: str, query: str, limit: int = 5
+        self,
+        conversation_id: str,
+        query: str,
+        limit: int = 5,
+        user_key: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
+        cid = str(conversation_id).strip() or "default"
         q_terms = set(re.findall(r"\w+", str(query or "").lower()))
         if not q_terms:
             return []
         with self._db() as conn:
-            rows = conn.execute(
-                """
-                SELECT id, role, content, emotion, created
-                FROM conversations
-                WHERE conversation_id=?
-                ORDER BY id DESC
-                LIMIT 500
-                """,
-                (str(conversation_id),),
-            ).fetchall()
+            if user_key is not None:
+                uk = str(user_key).strip() or "local_user"
+                rows = conn.execute(
+                    """
+                    SELECT id, role, content, emotion, created
+                    FROM conversations
+                    WHERE conversation_id=? AND user_key=?
+                    ORDER BY id DESC
+                    LIMIT 500
+                    """,
+                    (cid, uk),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT id, role, content, emotion, created
+                    FROM conversations
+                    WHERE conversation_id=?
+                    ORDER BY id DESC
+                    LIMIT 500
+                    """,
+                    (cid,),
+                ).fetchall()
         scored = []
         for tid, role, content, emotion, created in rows:
             t_terms = set(re.findall(r"\w+", str(content).lower()))
@@ -405,15 +699,123 @@ class MemoryEngine:
                     )
                 )
         scored.sort(key=lambda item: item[0], reverse=True)
-        return [item[1] for item in scored[: max(1, int(limit))]]
+        safe_limit = max(1, min(500, int(limit)))
+        return [item[1] for item in scored[:safe_limit]]
 
-    def clear_conversation(self, conversation_id: str) -> int:
+    def clear_conversation(
+        self, conversation_id: str, user_key: Optional[str] = None
+    ) -> int:
+        cid = str(conversation_id).strip() or "default"
+        with self._db() as conn:
+            if user_key is not None:
+                uk = str(user_key).strip() or "local_user"
+                cur = conn.execute(
+                    "DELETE FROM conversations WHERE conversation_id=? AND user_key=?",
+                    (cid, uk),
+                )
+                conn.execute(
+                    "DELETE FROM session_affect_state WHERE conversation_id=? AND user_key=?",
+                    (cid, uk),
+                )
+            else:
+                cur = conn.execute(
+                    "DELETE FROM conversations WHERE conversation_id=?",
+                    (cid,),
+                )
+                conn.execute(
+                    "DELETE FROM session_affect_state WHERE conversation_id=?",
+                    (cid,),
+                )
+        return int(cur.rowcount)
+
+    # ------------------------------------------------------------------
+    # Per-Session Affective State Isolation
+    # ------------------------------------------------------------------
+
+    def get_session_affect(
+        self, user_key: str, conversation_id: str
+    ) -> Optional[Dict[str, Any]]:
+        uk = str(user_key).strip() or "local_user"
+        cid = str(conversation_id).strip() or "default"
+        with self._db() as conn:
+            row = conn.execute(
+                """
+                SELECT h_state_json, h_prev_json, last_emotion, step_count, updated
+                FROM session_affect_state
+                WHERE user_key=? AND conversation_id=?
+                """,
+                (uk, cid),
+            ).fetchone()
+        if not row:
+            return None
+        try:
+            h_list = json.loads(row[0])
+            if not isinstance(h_list, list) or len(h_list) != 8:
+                return None
+            h_state_vals = [float(v) for v in h_list]
+        except (ValueError, TypeError):
+            return None
+        h_prev_list: Optional[List[float]] = None
+        if row[1]:
+            try:
+                parsed_prev = json.loads(row[1])
+                if isinstance(parsed_prev, list) and len(parsed_prev) == 8:
+                    h_prev_list = [float(v) for v in parsed_prev]
+            except (ValueError, TypeError):
+                h_prev_list = None
+        return {
+            "h_state": h_state_vals,
+            "h_prev": h_prev_list,
+            "last_emotion": str(row[2] or "CALM_EQUILIBRIUM"),
+            "step_count": int(row[3] or 0),
+            "updated": float(row[4]),
+        }
+
+    def save_session_affect(
+        self,
+        user_key: str,
+        conversation_id: str,
+        h_state: Sequence[float],
+        last_emotion: str = "CALM_EQUILIBRIUM",
+        step_count: int = 0,
+        h_prev: Optional[Sequence[float]] = None,
+    ) -> None:
+        uk = str(user_key).strip() or "local_user"
+        cid = str(conversation_id).strip() or "default"
+        vec = [float(v) for v in h_state]
+        if len(vec) != 8:
+            raise ValueError("h_state must have length 8")
+        prev_json: Optional[str] = None
+        if h_prev is not None:
+            prev_vec = [float(v) for v in h_prev]
+            if len(prev_vec) != 8:
+                raise ValueError("h_prev must have length 8")
+            prev_json = json.dumps(prev_vec)
+        now = time.time()
+        with self._db() as conn:
+            conn.execute(
+                """
+                INSERT INTO session_affect_state(user_key, conversation_id, h_state_json, h_prev_json, last_emotion, step_count, updated)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_key, conversation_id) DO UPDATE SET
+                    h_state_json = excluded.h_state_json,
+                    h_prev_json = excluded.h_prev_json,
+                    last_emotion = excluded.last_emotion,
+                    step_count = excluded.step_count,
+                    updated = excluded.updated
+                """,
+                (uk, cid, json.dumps(vec), prev_json, str(last_emotion), int(step_count), now),
+            )
+
+    def reset_session_affect(self, user_key: str, conversation_id: str) -> bool:
+        uk = str(user_key).strip() or "local_user"
+        cid = str(conversation_id).strip() or "default"
         with self._db() as conn:
             cur = conn.execute(
-                "DELETE FROM conversations WHERE conversation_id=?",
-                (str(conversation_id),),
+                "DELETE FROM session_affect_state WHERE user_key=? AND conversation_id=?",
+                (uk, cid),
             )
-        return int(cur.rowcount)
+        return cur.rowcount > 0
 
     # ------------------------------------------------------------------
     # Unified Context Builder & Telemetry
@@ -432,7 +834,9 @@ class MemoryEngine:
         memories = self.retrieve_memories(
             user_key, query, limit=max_memories, current_emotion=current_emotion
         )
-        recent_turns = self.get_recent_turns(conversation_id, limit=max_turns)
+        recent_turns = self.get_recent_turns(
+            conversation_id, limit=max_turns, user_key=user_key
+        )
 
         parts: List[str] = []
         if prefs:

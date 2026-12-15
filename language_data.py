@@ -40,14 +40,33 @@ def record_to_documents(row):
         prompt += "\n" + extra
     if prompt and answer and prompt != answer:
         docs.append(f"{USER}\n{prompt}\n{ASSISTANT}\n{answer}")
+    # Multi-turn messages / conversations schemas (OpenAI / ShareGPT / SmolTalk).
+    msg_list = row.get("messages") or row.get("conversations")
+    if isinstance(msg_list, list) and len(msg_list) >= 2:
+        msg_turns = []
+        for m in msg_list:
+            if not isinstance(m, dict):
+                continue
+            m_role = _clean(m.get("role") or m.get("from")).lower()
+            m_val = _clean(m.get("content") or m.get("value") or m.get("text"))
+            if not m_val:
+                continue
+            if m_role in ("system", "sys"):
+                msg_turns.append(f"{SYSTEM}\n{m_val}")
+            elif m_role in ("assistant", "gpt", "bot", "model", "answer", "response"):
+                msg_turns.append(f"{ASSISTANT}\n{m_val}")
+            elif m_role in ("user", "human", "prompter", "question"):
+                msg_turns.append(f"{USER}\n{m_val}")
+        if len(msg_turns) >= 2:
+            docs.append("\n".join(msg_turns))
     # DailyDialog and other turn-list schemas.
     dialogue = row.get("dialog") or row.get("dialogue") or row.get("utterances")
     if isinstance(dialogue, list):
         turns = []
-        for i, turn in enumerate(dialogue):
+        for turn in dialogue:
             value = _clean(turn if isinstance(turn, str) else (turn.get("text") if isinstance(turn, dict) else ""))
             if value:
-                turns.append((ASSISTANT if i % 2 else USER) + "\n" + value)
+                turns.append((ASSISTANT if len(turns) % 2 else USER) + "\n" + value)
         if len(turns) >= 2:
             docs.append("\n".join(turns))
     return docs

@@ -7,7 +7,10 @@ compatible with Stage 2 LoRA fine-tuning (`finetune_lora.py`) and DPO/RLHF.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
+import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -32,7 +35,10 @@ class FeedbackEngine:
 
     def __init__(self, db_path: str | Path = "data/feedback_engine.sqlite3") -> None:
         self.db_path = str(db_path)
-        Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._memory_conn: Optional[sqlite3.Connection] = None
+        if self.db_path != ":memory:":
+            Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         with self._db() as conn:
             conn.executescript(
                 """
@@ -61,12 +67,28 @@ class FeedbackEngine:
 
     @contextmanager
     def _db(self) -> Generator[sqlite3.Connection, None, None]:
-        conn = sqlite3.connect(self.db_path)
-        try:
-            with conn:
-                yield conn
-        finally:
-            conn.close()
+        with self._lock:
+            if self.db_path == ":memory:":
+                if self._memory_conn is None:
+                    self._memory_conn = sqlite3.connect(":memory:", check_same_thread=False)
+                with self._memory_conn:
+                    yield self._memory_conn
+                return
+            conn = sqlite3.connect(self.db_path, timeout=30.0)
+            try:
+                conn.execute("PRAGMA busy_timeout=30000")
+                conn.execute("PRAGMA journal_mode=WAL")
+                with conn:
+                    yield conn
+            finally:
+                conn.close()
+
+    def close(self) -> None:
+        """Close persistent in-memory SQLite connection if open."""
+        with self._lock:
+            if self._memory_conn is not None:
+                self._memory_conn.close()
+                self._memory_conn = None
 
     @staticmethod
     def _row_to_dict(row: tuple) -> Dict[str, Any]:
@@ -116,8 +138,9 @@ class FeedbackEngine:
 
         rating_int = int(rating)
         pos = bool(is_positive) if is_positive is not None else (rating_int > 0)
+        is_explicit_neg = (is_positive is False) or (is_positive is None and rating_int < 0)
         pref_resp = r_clean if pos else None
-        rej_resp = None if pos else r_clean
+        rej_resp = r_clean if is_explicit_neg else None
         norm_h = _normalize_h_state(h_state)
         now = time.time()
         st = status if status in {"pending", "approved", "rejected"} else "pending"
@@ -224,16 +247,17 @@ class FeedbackEngine:
     def list_feedback(
         self, status: Optional[str] = None, limit: int = 100
     ) -> List[Dict[str, Any]]:
+        safe_limit = max(1, min(500, int(limit)))
         with self._db() as conn:
-            if status:
+            if status is not None:
                 rows = conn.execute(
                     "SELECT * FROM feedback_records WHERE status=? ORDER BY id DESC LIMIT ?",
-                    (str(status), int(limit)),
+                    (str(status), safe_limit),
                 ).fetchall()
             else:
                 rows = conn.execute(
                     "SELECT * FROM feedback_records ORDER BY id DESC LIMIT ?",
-                    (int(limit),),
+                    (safe_limit,),
                 ).fetchall()
         return [self._row_to_dict(r) for r in rows]
 
@@ -288,12 +312,28 @@ class FeedbackEngine:
     # Exporters for Training
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _atomic_write_jsonl(dest: Path, lines: List[str]) -> None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".export_", suffix=".tmp", dir=str(dest.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                for line in lines:
+                    f.write(line)
+            os.replace(tmp_path, dest)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
+
     def export_sft_jsonl(
         self, output_path: str | Path, approved_only: bool = True
     ) -> int:
-        """Export positive/preferred rows for LoRA fine-tuning (`finetune_lora.py`)."""
+        """Export positive/preferred rows atomically for LoRA fine-tuning (`finetune_lora.py`)."""
         dest = Path(output_path)
-        dest.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as conn:
             if approved_only:
                 rows = conn.execute(
@@ -304,34 +344,32 @@ class FeedbackEngine:
                     "SELECT * FROM feedback_records WHERE status != 'rejected' ORDER BY id"
                 ).fetchall()
 
-        written = 0
-        with dest.open("w", encoding="utf-8") as f:
-            for raw in rows:
-                rec = self._row_to_dict(raw)
-                target_resp = rec["preferred_response"] or (
-                    rec["response"] if rec["is_positive"] else None
-                )
-                if not target_resp:
-                    continue
-                payload: Dict[str, Any] = {
-                    "user_text": rec["prompt"],
-                    "response": target_resp,
-                    "source": "feedback_engine",
-                }
-                if rec["h_state"] is not None:
-                    payload["h_state"] = rec["h_state"]
-                if rec["detected_emotion"]:
-                    payload["detected_emotion"] = rec["detected_emotion"]
-                f.write(json.dumps(payload, ensure_ascii=False) + "\n")
-                written += 1
-        return written
+        lines: List[str] = []
+        for raw in rows:
+            rec = self._row_to_dict(raw)
+            target_resp = rec["preferred_response"] or (
+                rec["response"] if rec["is_positive"] else None
+            )
+            if not target_resp:
+                continue
+            payload: Dict[str, Any] = {
+                "user_text": rec["prompt"],
+                "response": target_resp,
+                "source": "feedback_engine",
+            }
+            if rec["h_state"] is not None:
+                payload["h_state"] = rec["h_state"]
+            if rec["detected_emotion"]:
+                payload["detected_emotion"] = rec["detected_emotion"]
+            lines.append(json.dumps(payload, ensure_ascii=False) + "\n")
+        self._atomic_write_jsonl(dest, lines)
+        return len(lines)
 
     def export_preference_pairs_jsonl(
         self, output_path: str | Path, approved_only: bool = True
     ) -> int:
-        """Export chosen/rejected preference pairs for DPO/RLHF training."""
+        """Export chosen/rejected preference pairs atomically for DPO/RLHF training."""
         dest = Path(output_path)
-        dest.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as conn:
             where = (
                 "preferred_response IS NOT NULL AND rejected_response IS NOT NULL AND status='approved'"
@@ -342,46 +380,43 @@ class FeedbackEngine:
                 f"SELECT * FROM feedback_records WHERE {where} ORDER BY id"
             ).fetchall()
 
-        written = 0
-        with dest.open("w", encoding="utf-8") as f:
-            for raw in rows:
-                rec = self._row_to_dict(raw)
-                payload: Dict[str, Any] = {
-                    "prompt": rec["prompt"],
-                    "chosen": rec["preferred_response"],
-                    "rejected": rec["rejected_response"],
-                    "rating": rec["rating"],
-                }
-                if rec["h_state"] is not None:
-                    payload["h_state"] = rec["h_state"]
-                if rec["detected_emotion"]:
-                    payload["detected_emotion"] = rec["detected_emotion"]
-                if rec["corrected_emotion"]:
-                    payload["corrected_emotion"] = rec["corrected_emotion"]
-                f.write(json.dumps(payload, ensure_ascii=False) + "\n")
-                written += 1
-        return written
+        lines: List[str] = []
+        for raw in rows:
+            rec = self._row_to_dict(raw)
+            payload: Dict[str, Any] = {
+                "prompt": rec["prompt"],
+                "chosen": rec["preferred_response"],
+                "rejected": rec["rejected_response"],
+                "rating": rec["rating"],
+            }
+            if rec["h_state"] is not None:
+                payload["h_state"] = rec["h_state"]
+            if rec["detected_emotion"]:
+                payload["detected_emotion"] = rec["detected_emotion"]
+            if rec["corrected_emotion"]:
+                payload["corrected_emotion"] = rec["corrected_emotion"]
+            lines.append(json.dumps(payload, ensure_ascii=False) + "\n")
+        self._atomic_write_jsonl(dest, lines)
+        return len(lines)
 
     def export_affect_corrections_jsonl(self, output_path: str | Path) -> int:
-        """Export rows with corrected emotions for AffectiveANNModel retraining."""
+        """Export rows with corrected emotions atomically for AffectiveANNModel retraining."""
         dest = Path(output_path)
-        dest.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as conn:
             rows = conn.execute(
                 "SELECT * FROM feedback_records WHERE corrected_emotion IS NOT NULL AND corrected_emotion != '' ORDER BY id"
             ).fetchall()
 
-        written = 0
-        with dest.open("w", encoding="utf-8") as f:
-            for raw in rows:
-                rec = self._row_to_dict(raw)
-                payload = {
-                    "text": rec["prompt"],
-                    "detected_emotion": rec["detected_emotion"],
-                    "corrected_emotion": rec["corrected_emotion"],
-                    "h_state": rec["h_state"],
-                    "rating": rec["rating"],
-                }
-                f.write(json.dumps(payload, ensure_ascii=False) + "\n")
-                written += 1
-        return written
+        lines: List[str] = []
+        for raw in rows:
+            rec = self._row_to_dict(raw)
+            payload = {
+                "text": rec["prompt"],
+                "detected_emotion": rec["detected_emotion"],
+                "corrected_emotion": rec["corrected_emotion"],
+                "h_state": rec["h_state"],
+                "rating": rec["rating"],
+            }
+            lines.append(json.dumps(payload, ensure_ascii=False) + "\n")
+        self._atomic_write_jsonl(dest, lines)
+        return len(lines)

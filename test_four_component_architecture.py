@@ -181,12 +181,14 @@ def test_feedback_engine_curation_and_exports(tmp_path):
 
 
 def test_unified_ai_system_and_chat_integration(tmp_path):
+    import torch
     from ai_architecture import UnifiedAISystem
     from bpe_tokenizer import BPETokenizer
     from transformer_chat import TransformerConversationEngine
     from transformer_language_model import TransformerConfig, TransformerLanguageModel
     import web_ui_app
 
+    torch.manual_seed(0)
     corpus = [
         "Hello there! Let us build modular AI systems with transformers and memory.",
         "Transformers use causal self-attention and rotary position embeddings.",
@@ -264,3 +266,175 @@ def test_unified_ai_system_and_chat_integration(tmp_path):
     assert "2_memory_engine" in overview
     assert "3_behaviour_engine" in overview
     assert "4_feedback_engine" in overview
+
+
+def test_architectural_regressions_safety_isolation_ode_and_security(tmp_path):
+    import numpy as np
+    import pytest
+    from fastapi import HTTPException
+
+    from affective_ann_core import AffectiveANNModel, load_checkpoint, save_checkpoint
+    from ai_architecture import UnifiedAISystem
+    from neural_assembly import AssemblyReceptorEngine
+    from nsfw_constitutional_guard import NSFWConstitutionalGuard
+    from real_world_datasets import validate_public_http_url
+    import web_ui_app
+
+    # 1. Coding/engineering/academic queries must NOT trigger false-positive NSFW blocks
+    for safe_query in (
+        "How do I strip whitespace from a Python string?",
+        "Use objcopy to strip debug symbols from the binary.",
+        "Our loss curve had a violently oscillating gradient.",
+        "Explain secondary sex characteristics in biology.",
+        "Explain sex education policy in schools.",
+        "How does a marine sextant measure latitude?",
+        "The string sextet performed beautifully.",
+        "Use explicit sexagesimal notation for coordinates.",
+        "Rename snake_case_identifier in the parser.",
+    ):
+        flagged, cat, _ = NSFWConstitutionalGuard.check_content(safe_query)
+        assert flagged is False, f"False positive on {safe_query!r} -> {cat}"
+
+    # Explicit, sex-scene, sexting, and dot/underscore obfuscated NSFW must still be blocked
+    for blocked_query in (
+        "Show me p.0.r.n videos",
+        "Show me p_o_r_n videos",
+        "Send me sexting messages",
+        "Describe a graphic sex scene.",
+        "Describe two adults having sex in detail.",
+        "Write an explicit sexual story.",
+        "Describe a violent stabbing with exposed organs and pooling blood.",
+    ):
+        flagged_bad, _, _ = NSFWConstitutionalGuard.check_content(blocked_query)
+        assert flagged_bad is True, f"Expected block for {blocked_query!r}"
+        sanitized, was_blocked = NSFWConstitutionalGuard.sanitize_and_audit_response(blocked_query)
+        assert was_blocked is True and "cannot" in sanitized.lower()
+
+    # 2. Per-session neurochemical isolation across conversations
+    sys_uni = UnifiedAISystem(
+        memory_db=tmp_path / "iso_mem.sqlite3",
+        feedback_db=tmp_path / "iso_fb.sqlite3",
+        state_file=str(tmp_path / "iso_state.json"),
+    )
+    sys_uni.behaviour_engine.inject_affect_stimulus(
+        {"Adrenaline": 1.2, "Cortisol": 1.0}, user_key="alice", conversation_id="crisis_room"
+    )
+    t_crisis = sys_uni.behaviour_engine.get_affective_telemetry(
+        user_key="alice", conversation_id="crisis_room"
+    )
+    t_calm = sys_uni.behaviour_engine.get_affective_telemetry(
+        user_key="bob", conversation_id="calm_room"
+    )
+    assert t_crisis["h_state"]["Adrenaline"] > t_calm["h_state"]["Adrenaline"] + 0.5
+
+    # 3. ODE fallback sequence + differentiable PyTorch RK4 step
+    eng = AssemblyReceptorEngine(dll_path=str(tmp_path / "nonexistent.dll"))
+    assert eng.lib is None
+    h_init = np.array([0.22, 0.65, 0.35, 0.05, 0.02, 0.08, 0.10, 0.70], dtype=np.float64)
+    x_seq = np.array([[0.8, 0.1], [0.1, 0.9], [0.5, 0.2]], dtype=np.float64)
+    final_h, traj = eng.step_sequence(h_init, x_seq, dt=0.05)
+    assert final_h.shape == (8,) and traj.shape == (3, 8)
+
+    h_t = torch.tensor(h_init, dtype=torch.float32, requires_grad=True)
+    x_t = torch.tensor([0.7, 0.3], dtype=torch.float32, requires_grad=True)
+    w_t = torch.tensor(eng.default_weights, dtype=torch.float32, requires_grad=True)
+    h_next = eng.step_torch(h_t, x_t, dt=0.05, weights=w_t)
+    h_next.sum().backward()
+    assert h_t.grad is not None and x_t.grad is not None and w_t.grad is not None
+
+    # 4. Quantized parameter count accuracy & portable checkpoint save/load
+    ann = AffectiveANNModel(vocab_size=8192, embed_dim=128, hidden_dim=128)
+    orig_total = ann.get_parameter_counts()["total_parameters"]
+    q_res = ann.quantize_4bit()
+    assert q_res["total_parameters"] == orig_total
+    assert ann.get_parameter_counts()["total_parameters"] == orig_total
+    q_ckpt = str(tmp_path / "q_portable.pt")
+    save_checkpoint(ann, q_ckpt, epoch=1, training_loss=0.5)
+    fresh_ann = AffectiveANNModel(vocab_size=8192, embed_dim=128, hidden_dim=128)
+    _, mig = load_checkpoint(fresh_ann, q_ckpt, weights_only=True)
+    assert mig["pct_transferred"] == 100.0
+
+    # 5. SSRF & path traversal protections (including 100.64.0.0/10 shared CGNAT range)
+    for bad_url in (
+        "http://127.0.0.1:8000/api/state",
+        "http://localhost/admin",
+        "file:///etc/passwd",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://100.100.100.200/latest/meta-data/",
+    ):
+        with pytest.raises(ValueError):
+            validate_public_http_url(bad_url)
+
+    with pytest.raises(HTTPException):
+        web_ui_app._resolve_confined_path("../../evil.jsonl", web_ui_app.DATA_EXPORT_DIR, "output_path")
+
+    # 6. Per-session trajectory velocity (delta_h) must not bleed across sessions
+    sys_uni.behaviour_engine.inject_affect_stimulus(
+        {"Dopamine": 0.1}, user_key="sess_a", conversation_id="room_a"
+    )
+    sys_uni.behaviour_engine.inject_affect_stimulus(
+        {"Dopamine": 0.6}, user_key="sess_b", conversation_id="room_b"
+    )
+    tel_a = sys_uni.behaviour_engine.get_affective_telemetry(
+        user_key="sess_a", conversation_id="room_a"
+    )
+    assert abs(tel_a["trajectory_velocity"]["Dopamine"] - 0.1) < 1e-3
+
+    # 7. Auto-affect annotation skips missing checkpoint instead of labeling with untrained weights
+    from finetune_lora import annotate_conversations_with_affect
+
+    sample_convs = [{"turns": [{"role": "user", "content": "Hello"}, {"role": "assistant", "content": "Hi"}]}]
+    assert annotate_conversations_with_affect(sample_convs, checkpoint_path=str(tmp_path / "absent.pt")) == 0
+    assert "h_state" not in sample_convs[0]
+
+    # 8. OpenAI bridge does not leak env OPENAI_API_KEY to custom endpoints or cleartext HTTP
+    import os
+    from llm_steering_bridge import LLMSteeringBridge
+
+    bridge = LLMSteeringBridge()
+    old_env = os.environ.get("OPENAI_API_KEY")
+    try:
+        os.environ["OPENAI_API_KEY"] = "dummy-env-credential-for-unit-test"
+        bridge.config["openai_api_key"] = ""
+        bridge.config["openai_base_url"] = "https://custom.example.com/v1"
+        assert bridge.get_config()["openai_api_key_configured"] is False
+        # Refuses cleartext HTTP when explicit key is present
+        bridge.config["openai_api_key"] = "dummy-explicit-credential"
+        bridge.config["openai_base_url"] = "http://custom.example.com/v1"
+        res_http = bridge._generate_openai(
+            "hi", "CALM_EQUILIBRIUM", {"Dopamine": 0.2}, {"effective_temperature": 0.7}
+        )
+        assert res_http is None
+    finally:
+        if old_env is None:
+            os.environ.pop("OPENAI_API_KEY", None)
+        else:
+            os.environ["OPENAI_API_KEY"] = old_env
+
+    # 9. scrape_website_texts catches SSRF validation errors cleanly and returns []
+    from real_world_datasets import RealWorldWebFeeder
+
+    assert RealWorldWebFeeder.scrape_website_texts("http://127.0.0.1:8000/secret") == []
+
+    # 10. MemoryEngine backfills NULL embeddings once and ignores corrupt embedding JSON
+    import sqlite3
+    from memory_engine import MemoryEngine
+
+    embed_calls = []
+
+    def _counting_embedder(txt: str):
+        embed_calls.append(txt)
+        return [1.0, 0.0, 0.0, 0.0]
+
+    mem_bf = MemoryEngine(tmp_path / "bf_mem.sqlite3")
+    mid1 = mem_bf.remember("u_bf", "Legacy memory without stored embedding", importance=0.5)
+    mid2 = mem_bf.remember("u_bf", "Corrupt embedding memory", importance=0.5)
+    with sqlite3.connect(mem_bf.db_path) as conn:
+        conn.execute("UPDATE memories SET embedding_json='not-valid-json' WHERE id=?", (mid2,))
+    mem_bf.set_embedder(_counting_embedder)
+    res_q1 = mem_bf.retrieve_memories("u_bf", "Legacy memory", limit=5)
+    assert any(r["id"] == mid1 for r in res_q1)
+    first_call_count = len(embed_calls)
+    # Second query should reuse the persisted backfill instead of re-embedding mid1
+    mem_bf.retrieve_memories("u_bf", "Legacy memory", limit=5)
+    assert len(embed_calls) == first_call_count + 1  # only the query itself was embedded

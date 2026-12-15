@@ -17,6 +17,8 @@ if hasattr(sys.stdout, 'reconfigure'):
 def render_ascii_sparkline(values, width=30):
     """Renders a robust ASCII bar sparkline for a trajectory."""
     chars = ["_", ".", "-", "=", "+", "*", "#", "%", "@"]
+    if not values:
+        return chars[0] * width
     min_v, max_v = min(values), max(values)
     if abs(max_v - min_v) < 1e-6:
         return chars[0] * width

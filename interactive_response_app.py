@@ -162,7 +162,7 @@ def run_interactive_app():
             parts = lower.split()
             count = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 8
             print(f"\n[Dynamic Training] Fetching {count} live web events and training ANN...")
-            train_dynamic_ann(epochs=15, batches_per_epoch=4, batch_size=12, include_web=True)
+            train_dynamic_ann(epochs=15, batches_per_epoch=4, batch_size=12, include_web=True, web_count=count)
             system.load_model_weights()
             print("[Dynamic Training Complete! ANN updated with fresh live web knowledge.]\n")
             continue

@@ -23,13 +23,23 @@ def test_no_gru_references_remain():
         "neural_response_generator",
         "english_tokenizer",
         "_gru_model",
+        "/api/model/3b/",
+        "gru_3b",
     )
-    for py_file in sorted(ROOT.glob("*.py")):
-        if py_file.name == "test_transformer_architecture.py":
+    targets = [
+        p for p in sorted(ROOT.glob("*.py")) if p.name != "test_transformer_architecture.py"
+    ] + [
+        ROOT / "ui_template.html",
+        ROOT / "index.html",
+        ROOT / "kaggle_affective_trainer.ipynb",
+        ROOT / "kaggle_deployment" / "kaggle_affective_trainer.ipynb",
+    ]
+    for path in targets:
+        if not path.exists():
             continue
-        text = py_file.read_text(encoding="utf-8", errors="ignore")
+        text = path.read_text(encoding="utf-8", errors="ignore")
         for needle in forbidden:
-            assert needle not in text, f"Found legacy GRU reference {needle!r} in {py_file.name}"
+            assert needle not in text, f"Found legacy GRU reference {needle!r} in {path}"
 
 
 def test_all_root_python_files_compile():
@@ -442,3 +452,110 @@ def test_app_and_bridge_integration():
     turn = ars.process_user_turn("Everything is stable and running smoothly.")
     assert "response_text" in turn and len(turn["response_text"]) > 0
     assert web_ui_app.app is not None
+
+
+def test_multiturn_eos_parity_and_document_masking(tmp_path):
+    from bpe_tokenizer import BOS_ID, EOS_ID, BPETokenizer
+    from finetune_lora import encode_masked_conversation
+    from train_language_model import build_document_causal_mask, mask_cross_doc_targets
+    from transformer_language_model import TransformerConfig, TransformerLanguageModel
+
+    corpus = [
+        "Explain attention cleanly. Attention lets tokens weight relevant context.",
+        "What is RoPE? RoPE rotates query and key projections by position.",
+    ] * 6
+    tok = BPETokenizer.train(corpus, vocab_size=512, min_frequency=1)
+
+    # 1. Inference format_chat_prompt matches Stage-2 SFT multi-turn <eos> tokens exactly
+    history = [
+        {"role": "user", "content": "Explain attention cleanly."},
+        {"role": "assistant", "content": "Attention lets tokens weight relevant context."},
+    ]
+    infer_ids = tok.format_chat_prompt(
+        user_text="What is RoPE?",
+        system_prompt="Be concise.",
+        history=history,
+    )
+    train_inp, _ = encode_masked_conversation(
+        tok,
+        turns=history
+        + [
+            {"role": "user", "content": "What is RoPE?"},
+            {"role": "assistant", "content": "RoPE rotates projections."},
+        ],
+        max_seq_len=256,
+        system_prompt="Be concise.",
+    )
+    assert EOS_ID in infer_ids, "Historical assistant turn must preserve EOS_ID at inference"
+    assert train_inp[: len(infer_ids)] == infer_ids
+
+    # 2. Document-boundary causal mask blocks cross-document attention
+    doc_batch = torch.tensor([[BOS_ID, 10, 11, EOS_ID, BOS_ID, 20, 21, EOS_ID]], dtype=torch.long)
+    mask = build_document_causal_mask(doc_batch)
+    assert mask.shape == (1, 1, 8, 8)
+    # Token at index 5 (doc 2) must NOT attend to index 1 (doc 1)
+    assert bool(mask[0, 0, 5, 1]) is False
+    # Token at index 5 (doc 2) CAN attend to index 4 (BOS of doc 2) and index 5 (self)
+    assert bool(mask[0, 0, 5, 4]) is True
+    assert bool(mask[0, 0, 5, 5]) is True
+
+    # Cross-document target <eos> -> <bos> is masked to -100
+    x_seq = doc_batch[:, :-1]
+    y_seq = doc_batch[:, 1:]
+    y_masked = mask_cross_doc_targets(x_seq, y_seq)
+    assert int(y_masked[0, 3].item()) == -100
+
+    # 3. Greedy decoding (temperature=0), streaming, and batched generation
+    cfg = TransformerConfig.config_tiny(vocab_size=tok.vocab_size, max_seq_len=64)
+    model = TransformerLanguageModel(cfg)
+    model.eval()
+    prompt = torch.tensor([[BOS_ID, 10, 11, 12]], dtype=torch.long)
+    g1 = model.generate(prompt, max_new_tokens=6, temperature=0.0)
+    g2 = model.generate(prompt, max_new_tokens=6, temperature=0.0)
+    assert g1 == g2, "temperature=0.0 must produce deterministic greedy tokens"
+
+    streamed = list(model.generate_stream(prompt, max_new_tokens=6, temperature=0.0))
+    assert streamed == g1
+
+    batched_in = torch.tensor([[0, BOS_ID, 10, 11], [BOS_ID, 12, 13, 14]], dtype=torch.long)
+    batched_mask = torch.tensor([[0, 1, 1, 1], [1, 1, 1, 1]], dtype=torch.long)
+    batched_out = model.generate(
+        batched_in, max_new_tokens=5, temperature=0.0, attention_mask=batched_mask
+    )
+    assert isinstance(batched_out, list) and len(batched_out) == 2
+    assert all(isinstance(seq, list) for seq in batched_out)
+
+    # 4. LLMSteeringBridge refuses to substitute an untrained tokenizer if tokenizer.json is missing
+    from llm_steering_bridge import LLMSteeringBridge
+
+    lonely_ckpt = tmp_path / "orphan.pt"
+    model.save_checkpoint(lonely_ckpt, tokenizer_file="missing_tok.json", extra={"run_path": tmp_path})
+    # Verify normalized Path metadata reloads cleanly under weights_only=True
+    reloaded_meta, _, ck_meta = TransformerLanguageModel.from_checkpoint(lonely_ckpt)
+    assert ck_meta["run_path"] == str(tmp_path)
+    assert reloaded_meta is not None
+
+    # Verify 4D all-True mask still stays strictly causal
+    all_true_4d = torch.ones((1, 1, 4, 4), dtype=torch.bool)
+    causal_4d = TransformerLanguageModel._build_sdpa_mask(all_true_4d, seq_len=4, past_len=0, device=torch.device("cpu"))
+    assert bool(causal_4d[0, 0, 0, 3]) is False and bool(causal_4d[0, 0, 3, 0]) is True
+
+    # Verify non-2D masks are rejected at generation entry points
+    with pytest.raises(ValueError):
+        model.generate(prompt, max_new_tokens=2, attention_mask=all_true_4d)
+
+    # Verify all-NaN score recovery still excludes forbidden token IDs
+    from bpe_tokenizer import FORBIDDEN_GEN_IDS
+
+    nan_scores = torch.full((32,), float("nan"))
+    greedy_tok = TransformerLanguageModel._sample_next_token(
+        nan_scores, [], temperature=0.0, top_k=0, top_p=1.0, repetition_penalty=1.0, repetition_window=8, exempt=set()
+    )
+    stoch_tok = TransformerLanguageModel._sample_next_token(
+        nan_scores, [], temperature=1.0, top_k=0, top_p=1.0, repetition_penalty=1.0, repetition_window=8, exempt=set()
+    )
+    assert greedy_tok not in FORBIDDEN_GEN_IDS and stoch_tok not in FORBIDDEN_GEN_IDS
+
+    bridge = LLMSteeringBridge()
+    with pytest.raises(FileNotFoundError):
+        bridge.load_transformer_model(checkpoint_path=str(lonely_ckpt))

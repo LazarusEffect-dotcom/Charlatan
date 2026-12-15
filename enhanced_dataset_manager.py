@@ -8,6 +8,8 @@ import os
 import json
 import time
 import random
+import tempfile
+import threading
 from typing import List, Dict, Any, Optional
 
 from real_world_datasets import (
@@ -45,11 +47,29 @@ class EnhancedDatasetManager:
         return cls._instance
 
     def __init__(self):
+        self._lock = threading.RLock()
         self.cached_hn_samples: List[Dict[str, Any]] = []
         self.scraped_url_samples: List[Dict[str, Any]] = []
         self.streaming_samples: List[Dict[str, Any]] = []
         self.custom_samples: List[Dict[str, Any]] = self._load_custom_samples()
         self.feedback_samples: List[Dict[str, Any]] = self._load_feedback_samples()
+
+    @staticmethod
+    def _atomic_write_json(filepath: str, data: Any) -> None:
+        parent = os.path.dirname(os.path.abspath(filepath)) or "."
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".ds_", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp_path, filepath)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
 
     def _load_custom_samples(self) -> List[Dict[str, Any]]:
         if os.path.exists(CUSTOM_SAMPLES_FILE):
@@ -62,8 +82,9 @@ class EnhancedDatasetManager:
 
     def _save_custom_samples(self):
         try:
-            with open(CUSTOM_SAMPLES_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.custom_samples, f, indent=2)
+            with self._lock:
+                snapshot = list(self.custom_samples)
+                self._atomic_write_json(CUSTOM_SAMPLES_FILE, snapshot)
         except Exception as e:
             print(f"[DatasetManager] Error saving custom samples: {e}")
 
@@ -78,8 +99,9 @@ class EnhancedDatasetManager:
 
     def _save_feedback_samples(self):
         try:
-            with open(FEEDBACK_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.feedback_samples, f, indent=2)
+            with self._lock:
+                snapshot = list(self.feedback_samples)
+                self._atomic_write_json(FEEDBACK_FILE, snapshot)
         except Exception as e:
             print(f"[DatasetManager] Error saving feedback samples: {e}")
 
@@ -97,7 +119,8 @@ class EnhancedDatasetManager:
             "source": source,
             "timestamp": time.time()
         }
-        self.custom_samples.append(sample)
+        with self._lock:
+            self.custom_samples.append(sample)
         self._save_custom_samples()
         return sample
 
@@ -142,7 +165,8 @@ class EnhancedDatasetManager:
             "source": "Active User Feedback",
             "timestamp": time.time()
         }
-        self.feedback_samples.append(feedback_entry)
+        with self._lock:
+            self.feedback_samples.append(feedback_entry)
         self._save_feedback_samples()
         return feedback_entry
 
@@ -154,7 +178,8 @@ class EnhancedDatasetManager:
             canonical = EMOTION_NAMES[emo_idx]
             item["emotion_idx"] = emo_idx
             item["emotion"] = canonical
-        self.cached_hn_samples = new_items
+        with self._lock:
+            self.cached_hn_samples = list(new_items)
         return new_items
 
     def scrape_url(self, url: str, max_paragraphs: int = 12) -> List[Dict[str, Any]]:
@@ -164,32 +189,36 @@ class EnhancedDatasetManager:
             emo_idx = EMOTION_LABEL_MAP.get(p["label"], 4)
             p["emotion_idx"] = emo_idx
             p["emotion"] = EMOTION_NAMES[emo_idx]
-        self.scraped_url_samples.extend(paragraphs)
+        with self._lock:
+            self.scraped_url_samples.extend(paragraphs)
         return paragraphs
 
     def stream_online_dataset(self, source_type: str, path: str, subset: Optional[str] = None, limit: int = 50) -> List[Dict[str, Any]]:
         """Streams samples from Hugging Face, Kaggle, or web URLs in memory without disk storage."""
         engine = StreamingDatasetEngine.get_instance()
         new_samples = engine.fetch_samples_streaming(source_type=source_type, path=path, subset=subset, limit=limit)
-        self.streaming_samples.extend(new_samples)
-        # Cap streaming buffer in RAM to 2000 samples to keep memory ultra-lean
-        if len(self.streaming_samples) > 2000:
-            self.streaming_samples = self.streaming_samples[-2000:]
+        with self._lock:
+            self.streaming_samples.extend(new_samples)
+            # Cap streaming buffer in RAM to 2000 samples to keep memory ultra-lean
+            if len(self.streaming_samples) > 2000:
+                self.streaming_samples = self.streaming_samples[-2000:]
         return new_samples
 
     def clear_streaming_buffer(self):
         """Clears in-memory streamed dataset samples."""
-        self.streaming_samples.clear()
+        with self._lock:
+            self.streaming_samples.clear()
 
     def get_statistics(self) -> Dict[str, Any]:
         """Returns comprehensive breakdown of all available real-world dataset samples."""
-        incidents_count = sum(len(inc["events"]) for inc in REAL_INCIDENT_TIMELINES)
-        interactions_count = len(REAL_INTERACTION_CORPUS)
-        hn_count = len(self.cached_hn_samples)
-        scraped_count = len(self.scraped_url_samples)
-        streaming_count = len(self.streaming_samples)
-        custom_count = len(self.custom_samples)
-        feedback_count = len(self.feedback_samples)
+        with self._lock:
+            incidents_count = sum(len(inc["events"]) for inc in REAL_INCIDENT_TIMELINES)
+            interactions_count = len(REAL_INTERACTION_CORPUS)
+            hn_count = len(self.cached_hn_samples)
+            scraped_count = len(self.scraped_url_samples)
+            streaming_count = len(self.streaming_samples)
+            custom_count = len(self.custom_samples)
+            feedback_count = len(self.feedback_samples)
 
         all_samples = self.get_combined_dataset()
         emotion_counts = {emo: 0 for emo in EMOTION_NAMES}
@@ -251,8 +280,15 @@ class EnhancedDatasetManager:
                     "source": "Curated Engineering Corpus"
                 })
 
+        with self._lock:
+            hn_snap = list(self.cached_hn_samples)
+            scraped_snap = list(self.scraped_url_samples)
+            streaming_snap = list(self.streaming_samples)
+            custom_snap = list(self.custom_samples)
+            feedback_snap = list(self.feedback_samples)
+
         if 'hacker_news' in sources_filter:
-            for item in self.cached_hn_samples:
+            for item in hn_snap:
                 emo_idx = item.get("emotion_idx", 4)
                 combined.append({
                     "text": item["text"],
@@ -264,7 +300,7 @@ class EnhancedDatasetManager:
                 })
 
         if 'scraped_web' in sources_filter:
-            for item in self.scraped_url_samples:
+            for item in scraped_snap:
                 emo_idx = item.get("emotion_idx", 4)
                 combined.append({
                     "text": item["text"],
@@ -276,7 +312,7 @@ class EnhancedDatasetManager:
                 })
 
         if 'online_streaming' in sources_filter or 'streaming_online' in sources_filter:
-            for item in self.streaming_samples:
+            for item in streaming_snap:
                 emo_idx = item.get("emotion_idx", 4)
                 combined.append({
                     "text": item["text"],
@@ -288,7 +324,7 @@ class EnhancedDatasetManager:
                 })
 
         if 'custom' in sources_filter:
-            for item in self.custom_samples:
+            for item in custom_snap:
                 emo_idx = item.get("emotion_idx", 4)
                 combined.append({
                     "text": item["text"],
@@ -300,7 +336,7 @@ class EnhancedDatasetManager:
                 })
 
         if 'feedback' in sources_filter:
-            for item in self.feedback_samples:
+            for item in feedback_snap:
                 emo_idx = item.get("emotion_idx", 4)
                 combined.append({
                     "text": item["text"],
@@ -329,7 +365,7 @@ class EnhancedDatasetManager:
 
         # Fill remaining batch slots with non-preset procedural generation
         remaining = batch_size - len(batch)
-        if remaining > 0:
+        if remaining > 0 and include_procedural:
             proc_batch = DynamicAffectiveDatasetEngine.get_dynamic_batch(batch_size=remaining, include_web=False)
             batch.extend(proc_batch)
 

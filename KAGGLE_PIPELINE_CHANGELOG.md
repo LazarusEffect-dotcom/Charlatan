@@ -1,10 +1,8 @@
-# Kaggle pipeline additions
+# Kaggle Pipeline Changelog
 
-Added in this upgrade:
-- `KAGGLE_3B_GRU_TRAINING.ipynb` — guided Kaggle notebook with GPU/BF16 detection, project discovery, smoke training, full-model feasibility gate, and INT4 export.
-- `kaggle_train_3b.py` — dataset reader, tokenizer training, train/validation split, FP16 autocast on T4, gradient clipping, metrics, and resumable latest/best checkpoints for a smoke-size configuration. Full 3B mode performs a preflight and safely refuses unsupported hardware.
-- `quantize_checkpoint_int4.py` — grouped symmetric packed-INT4 state-dict exporter.
-- `test_kaggle_3b_pipeline.py` — INT4 packing/round-trip tests.
-- `KAGGLE_3B_TRAINING_README.md` — setup, constraints, and commands.
-
-The existing GRU/chat project files are retained. The pre-existing Password manager's `secret.key` and `vault.db` are intentionally excluded from this distributable archive for security; regenerate/restore those locally from your own secure backup if that application needs them.
+## Current Architecture (v3.0 Transformer + LoRA)
+- **`kaggle_affective_trainer.ipynb`** & **`kaggle_deployment/kaggle_affective_trainer.ipynb`**: Upgraded from legacy GRU/4096-vocab encoder to the exact v3.0 Transformer `AffectiveANNModel` (`vocab_size=8192`, `embed_dim=128`, 2-layer Pre-Norm TransformerEncoder, CRC32 `SubwordHashTokenizer`, `steering_head` with RK4 ODE supervision, and v3.0 checkpoint metadata). Added proper `.txt` (`text;emotion`) and `.csv` label parsing.
+- **`kaggle_train_script.py`**: Synchronized tokenizer padding ID, `h_baseline` buffer, `.txt`/`.csv` dataset label parsing, and RK4-stepped `steering_head` training for 100% state-dict parity with `affective_ann_core.AffectiveANNModel`.
+- **`kaggle_cloud_runner.py`**: Removed `shell=True` in `trigger_login()` and cleared stale `.pt` artifacts before pulling fresh Kaggle kernel outputs.
+- **Language Model Track**: Legacy GRU/3B FSDP prototypes were replaced by the Causal Transformer + built-in LoRA pipeline (`transformer_language_model.py`, `bpe_tokenizer.py`, `train_language_model.py`, `finetune_lora.py`, `generate_language.py`, `transformer_chat.py`).
+- **Security Note**: `Password manager/secret.key` and `vault.db` are intentionally excluded from git tracking via `.gitignore`.

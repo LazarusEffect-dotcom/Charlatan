@@ -14,7 +14,7 @@ import json
 import io
 import time
 import urllib.request
-from typing import List, Dict, Any, Optional, Iterator
+from typing import List, Dict, Any, Optional, Iterator, Tuple
 
 from affective_ann_core import EMOTION_NAMES
 
@@ -42,6 +42,44 @@ LABEL_MAPPING_RULES = {
         0: ("CONFLICT_ANGER", 0.75, 0.05),
         1: ("CALM_EQUILIBRIUM", 0.05, 0.35),
         2: ("JOY_TRIUMPH", 0.02, 0.85)
+    },
+    # cardiffnlp/tweet_eval emotion (0: anger, 1: joy, 2: optimism, 3: sadness)
+    "tweet_emotion": {
+        0: ("CONFLICT_ANGER", 0.80, 0.05),
+        1: ("JOY_TRIUMPH", 0.05, 0.90),
+        2: ("JOY_TRIUMPH", 0.05, 0.82),
+        3: ("BURNOUT_STRESS", 0.65, 0.05)
+    },
+    # GoEmotions simplified 28 labels (0..27)
+    "go_emotions": {
+        0: ("JOY_TRIUMPH", 0.03, 0.85),       # admiration
+        1: ("JOY_TRIUMPH", 0.04, 0.85),       # amusement
+        2: ("CONFLICT_ANGER", 0.85, 0.05),    # anger
+        3: ("CONFLICT_ANGER", 0.72, 0.05),    # annoyance
+        4: ("BONDING_EMPATHY", 0.03, 0.78),   # approval
+        5: ("BONDING_EMPATHY", 0.02, 0.85),   # caring
+        6: ("CURIOSITY_FLOW", 0.15, 0.55),    # confusion
+        7: ("CURIOSITY_FLOW", 0.05, 0.78),    # curiosity
+        8: ("CURIOSITY_FLOW", 0.08, 0.72),    # desire
+        9: ("BURNOUT_STRESS", 0.62, 0.08),    # disappointment
+        10: ("CONFLICT_ANGER", 0.70, 0.05),   # disapproval
+        11: ("CONFLICT_ANGER", 0.78, 0.04),   # disgust
+        12: ("BURNOUT_STRESS", 0.58, 0.08),   # embarrassment
+        13: ("JOY_TRIUMPH", 0.05, 0.90),      # excitement
+        14: ("CRISIS_PANIC", 0.92, 0.02),     # fear
+        15: ("BONDING_EMPATHY", 0.02, 0.90),  # gratitude
+        16: ("BURNOUT_STRESS", 0.75, 0.03),   # grief
+        17: ("JOY_TRIUMPH", 0.03, 0.92),      # joy
+        18: ("BONDING_EMPATHY", 0.02, 0.90),  # love
+        19: ("CRISIS_PANIC", 0.82, 0.05),     # nervousness
+        20: ("JOY_TRIUMPH", 0.05, 0.82),      # optimism
+        21: ("JOY_TRIUMPH", 0.03, 0.88),      # pride
+        22: ("CURIOSITY_FLOW", 0.10, 0.70),   # realization
+        23: ("CALM_EQUILIBRIUM", 0.03, 0.72), # relief
+        24: ("BURNOUT_STRESS", 0.65, 0.06),   # remorse
+        25: ("BURNOUT_STRESS", 0.70, 0.05),   # sadness
+        26: ("CURIOSITY_FLOW", 0.22, 0.72),   # surprise
+        27: ("CALM_EQUILIBRIUM", 0.06, 0.40), # neutral
     },
     # String heuristics
     "text_keywords": {
@@ -72,6 +110,31 @@ LABEL_MAPPING_RULES = {
         "calm": ("CALM_EQUILIBRIUM", 0.02, 0.50)
     }
 }
+
+
+_EXACT_TEXT_COLS = (
+    "text", "sentence", "content", "tweet", "utterance", "message", "review", "comment"
+)
+_EXACT_LABEL_COLS = ("emotion", "label", "sentiment", "category", "class")
+
+
+def _select_csv_column(
+    field_names: List[str],
+    exact_names: tuple,
+    fallback_tokens: tuple,
+) -> Optional[str]:
+    """Select exact column name first; fall back to substring match excluding ID/index columns."""
+    norm = [(c, str(c or "").strip().lower()) for c in field_names if c is not None]
+    for target in exact_names:
+        for orig, low in norm:
+            if low == target:
+                return orig
+    for orig, low in norm:
+        if low in ("id", "index", "unnamed: 0") or low.endswith("_id") or low.startswith("id_"):
+            continue
+        if any(tok in low for tok in fallback_tokens):
+            return orig
+    return None
 
 
 class StreamingDatasetEngine:
@@ -183,9 +246,15 @@ class StreamingDatasetEngine:
             # streaming=True downloads NO dataset files to disk; streams row-by-row
             ds = load_dataset(dataset_name, name=subset, split=split, streaming=True)
             
-            # Identify mapping scheme
-            is_dair = "dair-ai/emotion" in dataset_name or "emotion" in dataset_name.lower()
-            is_tweeteval = "tweet_eval" in dataset_name.lower()
+            # Identify mapping scheme explicitly by dataset & configuration
+            ds_lower = dataset_name.lower()
+            subset_norm = str(subset or "").strip().lower()
+            is_dair = "dair-ai/emotion" in ds_lower
+            is_tweeteval_sentiment = "tweet_eval" in ds_lower and subset_norm == "sentiment"
+            is_tweeteval_emotion = "tweet_eval" in ds_lower and subset_norm == "emotion"
+            is_go_emotions = "go_emotions" in ds_lower and (
+                subset is None or subset_norm == "simplified"
+            )
 
             for idx, item in enumerate(ds):
                 if len(samples) >= limit:
@@ -205,27 +274,19 @@ class StreamingDatasetEngine:
 
                 if is_dair and isinstance(label_val, int) and label_val in LABEL_MAPPING_RULES["dair_emotion"]:
                     emotion_name, threat, reward = LABEL_MAPPING_RULES["dair_emotion"][label_val]
-                elif is_tweeteval and isinstance(label_val, int) and label_val in LABEL_MAPPING_RULES["tweet_sentiment"]:
+                elif is_tweeteval_sentiment and isinstance(label_val, int) and label_val in LABEL_MAPPING_RULES["tweet_sentiment"]:
                     emotion_name, threat, reward = LABEL_MAPPING_RULES["tweet_sentiment"][label_val]
+                elif is_tweeteval_emotion and isinstance(label_val, int) and label_val in LABEL_MAPPING_RULES["tweet_emotion"]:
+                    emotion_name, threat, reward = LABEL_MAPPING_RULES["tweet_emotion"][label_val]
                 elif isinstance(label_val, str) and label_val.lower() in LABEL_MAPPING_RULES["text_keywords"]:
                     emotion_name, threat, reward = LABEL_MAPPING_RULES["text_keywords"][label_val.lower()]
-                elif isinstance(label_val, list) and len(label_val) > 0:
-                    # e.g., GoEmotions multi-label
+                elif is_go_emotions and isinstance(label_val, list) and len(label_val) > 0:
+                    # GoEmotions simplified multi-label (28 classes 0..27)
                     first_l = label_val[0]
-                    if isinstance(first_l, int):
-                        # Simple partition for 28 emotions
-                        if first_l in [0, 1, 2, 3]: # admiration, amusement, anger, annoyance
-                            emotion_name = "CONFLICT_ANGER" if first_l in [2, 3] else "JOY_TRIUMPH"
-                            threat, reward = (0.8, 0.05) if first_l in [2, 3] else (0.05, 0.85)
-                        elif first_l in [9, 10, 14]: # disappointment, disapproval, fear
-                            emotion_name = "CRISIS_PANIC" if first_l == 14 else "BURNOUT_STRESS"
-                            threat, reward = (0.9, 0.05) if first_l == 14 else (0.7, 0.05)
-                        elif first_l in [6, 7, 20]: # curiosity, desire, optimism
-                            emotion_name = "CURIOSITY_FLOW"
-                            threat, reward = 0.05, 0.75
-                        else:
-                            emotion_name = "CALM_EQUILIBRIUM"
-                            threat, reward = 0.05, 0.40
+                    if isinstance(first_l, int) and first_l in LABEL_MAPPING_RULES["go_emotions"]:
+                        emotion_name, threat, reward = LABEL_MAPPING_RULES["go_emotions"][first_l]
+                    else:
+                        emotion_name, threat, reward = self.classify_text_heuristic(text)
                 else:
                     emotion_name, threat, reward = self.classify_text_heuristic(text)
 
@@ -243,33 +304,68 @@ class StreamingDatasetEngine:
 
         except Exception as e:
             print(f"[StreamingDatasetEngine] Hugging Face stream error ({e})")
-            # If HF streaming encountered network or credential issue, fall back to heuristic web stream
-            samples = self._stream_web_url("https://hacker-news.firebaseio.com/v0/topstories.json", limit=limit)
+            # Fall back to live Hacker News stories via RealWorldWebFeeder
+            try:
+                from real_world_datasets import RealWorldWebFeeder
+                hn_items = RealWorldWebFeeder.fetch_live_hacker_news(limit=limit)
+                for idx, item in enumerate(hn_items):
+                    txt = str(item.get("text") or item.get("title") or "").strip()
+                    if not txt:
+                        continue
+                    emo, t_val, r_val = self.classify_text_heuristic(txt)
+                    emo_idx = EMOTION_NAMES.index(emo) if emo in EMOTION_NAMES else 4
+                    samples.append({
+                        "id": f"hn_fallback_{idx}_{int(time.time()*1000)}",
+                        "text": txt,
+                        "emotion": emo,
+                        "emotion_idx": emo_idx,
+                        "threat": t_val,
+                        "reward": r_val,
+                        "source": "Fallback Live Hacker News",
+                    })
+            except Exception as fb_err:
+                print(f"[StreamingDatasetEngine] Fallback HN stream error ({fb_err})")
 
         return samples
 
     def _stream_web_url(self, url: str, limit: int = 50) -> List[Dict[str, Any]]:
-        """Streams text rows directly from arbitrary HTTP URL (CSV, JSON, Markdown)."""
+        """Streams text rows directly from a validated public HTTP(S) URL (CSV, JSON, Markdown)."""
+        from urllib.parse import urlparse
+        from real_world_datasets import build_safe_url_opener, resolve_and_validate_public_http_url
+
         samples = []
         try:
+            safe_url, _ = resolve_and_validate_public_http_url(url)
+            opener = build_safe_url_opener()
             req = urllib.request.Request(
-                url,
+                safe_url,
                 headers={"User-Agent": "AffectiveStreamingEngine/2.0 (research)"}
             )
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with opener.open(req, timeout=8) as resp:
+                content_type = str(resp.headers.get("Content-Type") or "").lower()
                 # Read at most 500KB to ensure strict memory bound and zero disk usage
                 content = resp.read(500000).decode("utf-8", errors="replace")
 
             lines = [l.strip() for l in content.splitlines() if len(l.strip()) > 15]
+            if not lines:
+                return samples
 
-            # Check if CSV
-            if "," in lines[0]:
+            url_path = urlparse(safe_url).path.lower()
+            first_row_fields = [c.strip().lower() for c in next(csv.reader([content.splitlines()[0]]), [])] if content.splitlines() else []
+            has_csv_header = (
+                len(first_row_fields) >= 2
+                and all(len(col) <= 32 for col in first_row_fields)
+                and any(col in ("text", "sentence", "content", "message", "title") for col in first_row_fields)
+            )
+            is_csv = url_path.endswith(".csv") or ("text/csv" in content_type) or has_csv_header
+
+            if is_csv:
                 reader = csv.reader(io.StringIO(content))
                 header = next(reader, None)
                 text_col = 0
                 if header:
                     for i, h in enumerate(header):
-                        if h.lower() in ["text", "sentence", "content", "message", "title"]:
+                        if h.strip().lower() in ("text", "sentence", "content", "message", "title"):
                             text_col = i
                             break
                 for idx, row in enumerate(reader):
@@ -315,41 +411,148 @@ class StreamingDatasetEngine:
 
         return samples
 
-    def _stream_kaggle(self, dataset_slug: str, limit: int = 50) -> List[Dict[str, Any]]:
+    def _stream_kaggle(
+        self,
+        dataset_slug: str,
+        limit: int = 50,
+        label_map: Optional[Dict[int, Tuple[str, float, float]]] = None,
+    ) -> List[Dict[str, Any]]:
         """
-        Connects to Kaggle dataset using kagglehub in streaming mode or public raw endpoint.
-        Does not keep large archives on disk.
+        Connects to Kaggle dataset using kagglehub and parses CSV / semicolon-delimited TXT / JSONL.
         """
         samples = []
+        slug_norm = str(dataset_slug or "").strip().lower()
+        active_int_map = (
+            label_map
+            if label_map is not None
+            else (
+                LABEL_MAPPING_RULES["dair_emotion"]
+                if slug_norm == "dair-ai/emotion"
+                else None
+            )
+        )
         try:
             import kagglehub
-            # kagglehub loads minimal dataset path; we read first N lines and stream
             path = kagglehub.dataset_download(dataset_slug)
             if os.path.exists(path):
-                # Look for CSV or TXT
                 for root, _, files in os.walk(path):
-                    for fname in files:
-                        if fname.endswith((".csv", ".txt", ".json")):
-                            fpath = os.path.join(root, fname)
+                    for fname in sorted(files):
+                        if len(samples) >= limit:
+                            break
+                        fpath = os.path.join(root, fname)
+                        if fname.endswith(".csv"):
+                            with open(fpath, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
+                                reader = csv.DictReader(f)
+                                field_names = reader.fieldnames or []
+                                text_col = _select_csv_column(
+                                    field_names, _EXACT_TEXT_COLS, _EXACT_TEXT_COLS
+                                )
+                                if text_col is None and field_names:
+                                    text_col = next(
+                                        (
+                                            c for c in field_names
+                                            if str(c or "").strip().lower() not in ("id", "index", "unnamed: 0")
+                                            and not str(c or "").strip().lower().endswith("_id")
+                                            and not str(c or "").strip().lower().startswith("id_")
+                                        ),
+                                        field_names[0],
+                                    )
+                                label_col = _select_csv_column(
+                                    field_names, _EXACT_LABEL_COLS, _EXACT_LABEL_COLS
+                                )
+                                for idx, row in enumerate(reader):
+                                    if len(samples) >= limit:
+                                        break
+                                    txt = str(row.get(text_col, "") if text_col else "").strip()
+                                    if len(txt) <= 5:
+                                        continue
+                                    raw_lbl = str(row.get(label_col, "") if label_col else "").strip().lower()
+                                    if raw_lbl in LABEL_MAPPING_RULES["text_keywords"]:
+                                        emo, t_val, r_val = LABEL_MAPPING_RULES["text_keywords"][raw_lbl]
+                                    else:
+                                        lbl_int: Optional[int] = None
+                                        if raw_lbl.isascii() and raw_lbl.isdigit():
+                                            try:
+                                                lbl_int = int(raw_lbl)
+                                            except ValueError:
+                                                lbl_int = None
+                                        if active_int_map is not None and lbl_int is not None and lbl_int in active_int_map:
+                                            emo, t_val, r_val = active_int_map[lbl_int]
+                                        else:
+                                            emo, t_val, r_val = self.classify_text_heuristic(txt)
+                                    emo_idx = EMOTION_NAMES.index(emo) if emo in EMOTION_NAMES else 4
+                                    samples.append({
+                                        "id": f"kaggle_{idx}_{int(time.time()*1000)}",
+                                        "text": txt,
+                                        "emotion": emo,
+                                        "emotion_idx": emo_idx,
+                                        "threat": t_val,
+                                        "reward": r_val,
+                                        "source": f"Kaggle: {dataset_slug}",
+                                    })
+                        elif fname.endswith(".txt"):
                             with open(fpath, "r", encoding="utf-8", errors="replace") as f:
                                 for idx, line in enumerate(f):
                                     if len(samples) >= limit:
                                         break
                                     clean = line.strip()
-                                    if len(clean) > 15:
-                                        emo, t_val, r_val = self.classify_text_heuristic(clean)
-                                        emo_idx = EMOTION_NAMES.index(emo) if emo in EMOTION_NAMES else 4
-                                        samples.append({
-                                            "id": f"kaggle_{idx}_{int(time.time()*1000)}",
-                                            "text": clean,
-                                            "emotion": emo,
-                                            "emotion_idx": emo_idx,
-                                            "threat": t_val,
-                                            "reward": r_val,
-                                            "source": f"Kaggle: {dataset_slug}"
-                                        })
-                            break
-                    if len(samples) > 0:
+                                    if not clean:
+                                        continue
+                                    if ";" in clean:
+                                        txt, raw_lbl = clean.rsplit(";", 1)
+                                        txt = txt.strip()
+                                        raw_lbl = raw_lbl.strip().lower()
+                                        if len(txt) <= 5:
+                                            continue
+                                        if raw_lbl in LABEL_MAPPING_RULES["text_keywords"]:
+                                            emo, t_val, r_val = LABEL_MAPPING_RULES["text_keywords"][raw_lbl]
+                                        else:
+                                            emo, t_val, r_val = self.classify_text_heuristic(txt)
+                                    else:
+                                        txt = clean
+                                        if len(txt) <= 15:
+                                            continue
+                                        emo, t_val, r_val = self.classify_text_heuristic(txt)
+                                    emo_idx = EMOTION_NAMES.index(emo) if emo in EMOTION_NAMES else 4
+                                    samples.append({
+                                        "id": f"kaggle_{idx}_{int(time.time()*1000)}",
+                                        "text": txt,
+                                        "emotion": emo,
+                                        "emotion_idx": emo_idx,
+                                        "threat": t_val,
+                                        "reward": r_val,
+                                        "source": f"Kaggle: {dataset_slug}",
+                                    })
+                        elif fname.endswith((".json", ".jsonl")):
+                            with open(fpath, "r", encoding="utf-8", errors="replace") as f:
+                                for idx, line in enumerate(f):
+                                    if len(samples) >= limit:
+                                        break
+                                    try:
+                                        obj = json.loads(line)
+                                    except json.JSONDecodeError:
+                                        continue
+                                    if not isinstance(obj, dict):
+                                        continue
+                                    txt = str(obj.get("text") or obj.get("sentence") or "").strip()
+                                    if len(txt) <= 5:
+                                        continue
+                                    raw_lbl = str(obj.get("emotion") or obj.get("label") or "").strip().lower()
+                                    if raw_lbl in LABEL_MAPPING_RULES["text_keywords"]:
+                                        emo, t_val, r_val = LABEL_MAPPING_RULES["text_keywords"][raw_lbl]
+                                    else:
+                                        emo, t_val, r_val = self.classify_text_heuristic(txt)
+                                    emo_idx = EMOTION_NAMES.index(emo) if emo in EMOTION_NAMES else 4
+                                    samples.append({
+                                        "id": f"kaggle_{idx}_{int(time.time()*1000)}",
+                                        "text": txt,
+                                        "emotion": emo,
+                                        "emotion_idx": emo_idx,
+                                        "threat": t_val,
+                                        "reward": r_val,
+                                        "source": f"Kaggle: {dataset_slug}",
+                                    })
+                    if len(samples) >= limit:
                         break
         except Exception as e:
             print(f"[StreamingDatasetEngine] Kaggle stream error ({e}). Using streaming fallback.")

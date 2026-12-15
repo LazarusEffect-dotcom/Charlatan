@@ -4,10 +4,13 @@ numpy>=1.24
 torch>=2.1
 python-multipart>=0.0.9
 requests>=2.31
+beautifulsoup4>=4.12
+cryptography>=42.0
 
 # Optional Kaggle/Hugging Face dataset ingestion
 datasets>=2.18,<4.0
 tqdm>=4.66
+# Optional: kaggle>=1.6, kagglehub>=0.3
 
 # Causal Transformer + built-in LoRA language-model training
 tokenizers>=0.15,<1.0

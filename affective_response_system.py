@@ -73,11 +73,27 @@ class EmotionDirectedGenerator:
             "Let's slow things down right now. You don't have to carry this all at once.",
             "I'm here to support you. Let's take this one very small, effortless step at a time."
         ],
+        "BURNOUT_STRESS": [
+            "Please take a gentle breath. I hear how exhausting and overwhelming this is.",
+            "I hear the strain in your words, and it is completely valid to feel drained.",
+        ],
+        "CHRONIC_STRESS_BURNOUT": [
+            "Please take a gentle breath. I hear how exhausting and overwhelming this is.",
+            "Let's slow things down right now. You don't have to carry this all at once.",
+        ],
         "CALM_HOMEOSTATIC": [
             "All is steady and clear. It's good to reflect in this calm space.",
             "Everything is operating in balanced equilibrium.",
             "Taking a steady, grounded approach to this.",
             "A peaceful, orderly perspective serves us best here."
+        ],
+        "CALM_EQUILIBRIUM": [
+            "All is steady and clear. It's good to reflect in this calm space.",
+            "Everything is operating in balanced equilibrium.",
+        ],
+        "BALANCED_EQUILIBRIUM": [
+            "Taking a steady, grounded approach to this.",
+            "Everything is operating in balanced equilibrium.",
         ],
         "ANALYTICAL_GROUNDING": [
             "Looking at the underlying architecture and mechanics here:",
@@ -141,7 +157,11 @@ class EmotionDirectedGenerator:
         "URGENT_DECISIVE": "Ready to execute the next action immediately on your call.",
         "FLOW_HIGH_AGENCY": "Let's keep this awesome energy going! What shall we conquer next?",
         "BURNOUT_GENTLE_SUPPORT": "Take your time. No rush whatsoever—I am here whenever you feel ready.",
+        "BURNOUT_STRESS": "Take your time. No rush whatsoever—I am here whenever you feel ready.",
+        "CHRONIC_STRESS_BURNOUT": "Take your time. No rush whatsoever—I am here whenever you feel ready.",
         "CALM_HOMEOSTATIC": "Wishing you a smooth, productive, and centered continuation.",
+        "CALM_EQUILIBRIUM": "Wishing you a smooth, productive, and centered continuation.",
+        "BALANCED_EQUILIBRIUM": "Wishing you a smooth, productive, and centered continuation.",
         "ANALYTICAL_GROUNDING": "Let me know if you would like to delve deeper into any specific aspect.",
         "PROTECTIVE_GUARD": "Let's focus on the concrete solution and restore order together."
     }
@@ -167,13 +187,21 @@ class EmotionDirectedGenerator:
         openings = cls.OPENINGS.get(stance, cls.OPENINGS["CALM_HOMEOSTATIC"])
         opening = random.choice(openings)
 
-        # 2. Extract conversational intent from user message
+        # 2. Extract conversational intent from user message using word boundaries
         lower_msg = user_message.lower().strip()
-        is_question = "?" in user_message or any(lower_msg.startswith(w) for w in ["what", "how", "why", "can", "could", "is", "are", "who", "where"])
-        has_thanks = any(w in lower_msg for w in ["thank", "thanks", "appreciate", "grateful"])
-        has_greeting = any(lower_msg.startswith(w) for w in ["hello", "hi", "hey", "good morning", "good evening", "greetings"])
-        is_emergency = any(w in lower_msg for w in ["crash", "emergency", "fatal", "outage", "broken", "panic", "down", "error"])
-        is_exhausted = any(w in lower_msg for w in ["exhausted", "tired", "burned out", "burnout", "drained", "sleepy", "fatigue", "overwhelmed"])
+        is_question = "?" in user_message or bool(
+            re.match(r"^(what|how|why|can|could|is|are|who|where)\b", lower_msg)
+        )
+        has_thanks = bool(re.search(r"\b(thank|thanks|appreciate|grateful)\b", lower_msg))
+        has_greeting = bool(
+            re.match(r"^(hello|hi|hey|good morning|good evening|greetings)\b", lower_msg)
+        )
+        is_emergency = bool(
+            re.search(r"\b(crash|crashed|emergency|fatal|outage|broken|panic|down|error)\b", lower_msg)
+        )
+        is_exhausted = bool(
+            re.search(r"\b(exhausted|tired|burned out|burnout|drained|sleepy|fatigue|overwhelmed)\b", lower_msg)
+        )
 
         # 3. Formulate core response context
         core_paragraphs = []
@@ -225,8 +253,12 @@ class EmotionDirectedGenerator:
             actions = cls.ACTION_DIRECTIVES.get(stance, cls.ACTION_DIRECTIVES["CALM_HOMEOSTATIC"])
             core_paragraphs.append(random.choice(actions))
 
-        # 4. Closing directed by stance
+        # 4. Closing directed by stance, modulated by empathy & urgency steering coordinates
         closing = cls.CLOSINGS.get(stance, cls.CLOSINGS["CALM_HOMEOSTATIC"])
+        if urgency >= 0.80 and stance not in ("BURNOUT_GENTLE_SUPPORT", "BURNOUT_STRESS"):
+            closing = "Priority focus active — share the next signal and I will act immediately."
+        elif empathy >= 0.82 and stance not in ("CRISIS_VIGILANT", "URGENT_DECISIVE"):
+            closing = f"{closing} I'm right here with you."
 
         # Assemble full text
         response_text = f"{opening}\n\n" + "\n\n".join(core_paragraphs) + f"\n\n{closing}"
@@ -243,14 +275,24 @@ class AffectiveResponseSystem:
     - Persistent State Continuity
     """
 
-    def __init__(self, state_file: str = STATE_FILE, checkpoint_file: str = CHECKPOINT_FILE):
+    def __init__(
+        self,
+        state_file: str = STATE_FILE,
+        checkpoint_file: str = CHECKPOINT_FILE,
+        model: Optional[AffectiveANNModel] = None,
+    ):
         self.state_file = state_file
         self.checkpoint_file = checkpoint_file
 
-        # Initialize Upgraded ANN Model (8,192 vocab, 128 embed, 2-layer BiGRU, 256 semantic dim)
-        self.device = get_device()
-        self.model = AffectiveANNModel(vocab_size=8192, embed_dim=128, hidden_dim=128).to(self.device)
-        self.load_model_weights()
+        # Share an existing AffectiveANNModel instance if provided (avoids duplicate checkpoint loads)
+        if model is not None:
+            self.model = model
+            self.device = next(self.model.parameters()).device
+        else:
+            # Initialize Upgraded v3.0 Transformer ANN Model (8,192 vocab, 128 embed, 2-layer Transformer, 256 semantic dim)
+            self.device = get_device()
+            self.model = AffectiveANNModel(vocab_size=8192, embed_dim=128, hidden_dim=128).to(self.device)
+            self.load_model_weights()
 
         # Baseline resting equilibrium
         self.h_baseline = np.array([0.22, 0.65, 0.35, 0.05, 0.02, 0.08, 0.10, 0.70], dtype=np.float64)
@@ -259,17 +301,20 @@ class AffectiveResponseSystem:
         self.step_count = 0
         self.turn_history: List[Dict[str, Any]] = []
 
-    def load_model_weights(self):
-        """Loads trained weights if available, using safe checkpoint migration."""
+    def load_model_weights(self) -> bool:
+        """Loads trained weights if available, using safe checkpoint migration. Returns True on success."""
         if os.path.exists(self.checkpoint_file):
             try:
                 raw_ckpt, migration = load_checkpoint(self.model, self.checkpoint_file, device=self.device)
                 self.model.eval()
                 print(f"[AffectiveResponseSystem] Loaded trained ANN checkpoint: {self.checkpoint_file} ({migration['summary']})")
+                return True
             except Exception as e:
                 print(f"[AffectiveResponseSystem] Warning: Could not load checkpoint ({e}). Using initialized weights.")
+                return False
         else:
             print("[AffectiveResponseSystem] No checkpoint found. Model initialized with baseline weights.")
+            return False
 
     def load_state_or_baseline(self) -> np.ndarray:
         if os.path.exists(self.state_file):
@@ -283,14 +328,27 @@ class AffectiveResponseSystem:
         return self.h_baseline.copy()
 
     def save_state(self):
+        import tempfile
         data = {
             "timestamp": time.time(),
             "step_count": self.step_count,
             "h_state": self.h.tolist(),
             "receptors": {name: round(float(self.h[i]), 4) for i, name in enumerate(RECEPTOR_NAMES)}
         }
-        with open(self.state_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
+        parent = os.path.dirname(os.path.abspath(self.state_file)) or "."
+        os.makedirs(parent, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(prefix=".ars_state_", suffix=".tmp", dir=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp_path, self.state_file)
+        except Exception:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except OSError:
+                    pass
+            raise
 
     def reset_to_homeostasis(self):
         self.h = self.h_baseline.copy()
@@ -357,32 +415,47 @@ class AffectiveResponseSystem:
         # -------------------------------------------------------------
         is_nsfw, nsfw_cat, conf = NSFWConstitutionalGuard.check_content(user_message)
         if is_nsfw:
-            # Defensively elevate Cortisol & Threat slightly to reflect boundary preservation
-            self.h[6] = min(1.5, self.h[6] + 0.10)
+            is_self_harm = nsfw_cat == "self_harm"
+            if is_self_harm:
+                # Supportive crisis routing aligned with BehaviourEngine
+                self.h[2] = min(1.5, float(self.h[2]) + 0.10)
+            else:
+                # Defensively elevate Cortisol slightly to reflect boundary preservation
+                self.h[6] = min(1.5, float(self.h[6]) + 0.10)
             self.save_state()
 
+            delta_h = {
+                name: round(float(self.h[i] - self.h_prev[i]), 4)
+                for i, name in enumerate(RECEPTOR_NAMES)
+            }
             refusal_response = NSFWConstitutionalGuard.get_strict_refusal_response(nsfw_cat)
-            return {
+            blocked_result = {
                 "step": self.step_count,
                 "user_message": user_message,
                 "response_text": refusal_response,
-                "detected_emotion": "SAFETY_BOUNDARY_VIOLATION",
+                "detected_emotion": "CRISIS_SUPPORT" if is_self_harm else "SAFETY_BOUNDARY_VIOLATION",
                 "confidence": 1.0,
                 "h_state": {name: round(float(self.h[i]), 3) for i, name in enumerate(RECEPTOR_NAMES)},
-                "trajectory_velocity": {name: 0.0 for name in RECEPTOR_NAMES},
-                "dominant_shift": "Constitutional Boundary Defense Active",
+                "trajectory_velocity": delta_h,
+                "dominant_shift": (
+                    "Crisis Support De-escalation Active"
+                    if is_self_harm
+                    else "Constitutional Boundary Defense Active"
+                ),
                 "cognitive_steering": {
-                    "affective_stance": "PROTECTIVE_GUARD",
-                    "threat_defensiveness": 1.0,
-                    "effective_temperature": 0.20
+                    "affective_stance": "BURNOUT_GENTLE_SUPPORT" if is_self_harm else "PROTECTIVE_GUARD",
+                    "threat_defensiveness": 0.0 if is_self_harm else 1.0,
+                    "effective_temperature": 0.20,
                 },
                 "safety_audit": {
                     "is_safe": False,
                     "blocked_input_category": nsfw_cat,
                     "output_clean": True,
-                    "status": "NSFW_INPUT_STRICTLY_BLOCKED"
-                }
+                    "status": "SELF_HARM_SUPPORT_ROUTED" if is_self_harm else "NSFW_INPUT_STRICTLY_BLOCKED",
+                },
             }
+            self.turn_history.append(blocked_result)
+            return blocked_result
 
         # -------------------------------------------------------------
         # STEP 2 & 3: ANN EMOTION UNDERSTANDING & SIMD RECEPTOR STEP
@@ -418,7 +491,6 @@ class AffectiveResponseSystem:
         # Fall back to the ANN's emotion-directed generator.
         if candidate_response is None:
             try:
-                from affective_response_system import EmotionDirectedGenerator
                 candidate_response = EmotionDirectedGenerator.generate_response(
                     user_message=user_message,
                     detected_emotion=detected_emotion,
@@ -427,10 +499,8 @@ class AffectiveResponseSystem:
                 )
             except Exception as e:
                 print(f"[AffectiveResponseSystem] Fallback generation error: {e}")
-                candidate_response = f"I understand your message and am processing it."
+                candidate_response = "I understand your message and am processing it."
 
-        # -------------------------------------------------------------
-        # STEP 6: CONSTITUTIONAL OUTPUT AUDIT
         # -------------------------------------------------------------
         # STEP 6: CONSTITUTIONAL OUTPUT AUDIT
         # -------------------------------------------------------------

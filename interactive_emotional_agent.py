@@ -48,6 +48,10 @@ def display_update(result: dict):
     print(f"      Memory Bandwidth     : {cog['memory_bandwidth']:.2f} (Context Retention Gate)")
     print(f"      Threat Defensiveness : {cog['threat_defensiveness']:.2f} (Refusal & Safety Gating)")
     print(f"      Prosocial Warmth     : {cog['prosocial_warmth']:.2f} (Empathy & Collaboration)")
+    if result.get("blocked"):
+        print("-" * 80)
+        print(f"  * Constitutional Safety Guard ({result.get('safety_category', 'policy')}):")
+        print(f"      {result.get('refusal_response', '')}")
     print("=" * 80 + "\n")
 
 

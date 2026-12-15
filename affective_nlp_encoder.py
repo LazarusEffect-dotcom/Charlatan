@@ -35,6 +35,8 @@ class RealWorldAffectiveNLPEncoder:
         "optimal": 0.80, "efficient": 0.75, "champion": 0.85, "win": 0.80
     }
 
+    NEGATION_WORDS = {"no", "not", "never", "without", "zero", "none", "neither", "prevented", "avoided", "mitigated"}
+
     def __init__(self):
         pass
 
@@ -46,23 +48,43 @@ class RealWorldAffectiveNLPEncoder:
             threat: float in [0.0, 1.0]
             telemetry: dict of breakdown scores
         """
+        if not isinstance(text, str) or not text.strip():
+            return 0.05, 0.02, {
+                "raw_threat_sum": 0.0,
+                "raw_reward_sum": 0.0,
+                "threat_keywords": [],
+                "reward_keywords": [],
+            }
+
         clean_text = text.lower()
-        words = re.findall(r"\b[a-zA-Z0-9_\-]+\b", clean_text)
+        sentences = re.split(r"[.!?;:\n]+", clean_text)
         
         threat_score = 0.0
         reward_score = 0.0
         threat_matches = []
         reward_matches = []
 
-        for word in words:
-            if word in self.THREAT_LEXICON:
-                w_threat = self.THREAT_LEXICON[word]
-                threat_score += w_threat
-                threat_matches.append(word)
-            if word in self.REWARD_LEXICON:
-                w_reward = self.REWARD_LEXICON[word]
-                reward_score += w_reward
-                reward_matches.append(word)
+        for sentence in sentences:
+            words = re.findall(r"\b[a-zA-Z0-9_\-]+\b", sentence)
+            for idx, word in enumerate(words):
+                window = words[max(0, idx - 3):idx]
+                negated = any(w in self.NEGATION_WORDS for w in window)
+                if word in self.THREAT_LEXICON:
+                    w_threat = self.THREAT_LEXICON[word]
+                    if negated:
+                        reward_score += w_threat * 0.45
+                        reward_matches.append(f"not_{word}")
+                    else:
+                        threat_score += w_threat
+                        threat_matches.append(word)
+                if word in self.REWARD_LEXICON:
+                    w_reward = self.REWARD_LEXICON[word]
+                    if negated:
+                        threat_score += w_reward * 0.45
+                        threat_matches.append(f"not_{word}")
+                    else:
+                        reward_score += w_reward
+                        reward_matches.append(word)
 
         # Non-linear saturating response (diminishing returns)
         # Using softplus / tanh-based saturation

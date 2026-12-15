@@ -4,16 +4,9 @@ Understands natural language semantics, sentiment, conversational tone, urgency,
 and social intent from words. Maps text into real-time continuous neurochemical drives.
 """
 
-import os
 import re
 import math
 from typing import Dict, Any, Tuple, List
-
-try:
-    import certifi
-    os.environ['SSL_CERT_FILE'] = certifi.where()
-except Exception:
-    pass
 
 class SemanticWordUnderstandingParser:
     """
@@ -83,35 +76,49 @@ class SemanticWordUnderstandingParser:
         """
         Understands natural language text and calculates dynamic force vectors.
         """
-        words = re.findall(r"\b[a-zA-Z0-9_\-']+\b", text.lower())
-        
+        raw_text = str(text) if text is not None else ""
+        sentences = re.split(r"[.!?;:\n]+", raw_text.lower())
+
         scores = {cat: 0.0 for cat in self.LEXICON}
         detected_cues = []
 
         window_size = 3
-        for i, word in enumerate(words):
-            # Check negation in previous 2 words
-            is_negated = any(words[j] in self.NEGATORS for j in range(max(0, i - window_size + 1), i))
-            
-            # Check intensifier in preceding word
-            multiplier = 1.0
-            if i > 0 and words[i - 1] in self.INTENSIFIERS:
-                multiplier = self.INTENSIFIERS[words[i - 1]]
+        for sentence in sentences:
+            words = re.findall(r"\b[a-zA-Z0-9_\-']+\b", sentence)
+            for i, word in enumerate(words):
+                # Check negation in previous 2 words within the same clause/sentence
+                is_negated = any(words[j] in self.NEGATORS for j in range(max(0, i - window_size + 1), i))
 
-            for cat, vocab in self.LEXICON.items():
-                if word in vocab:
-                    weight = vocab[word] * multiplier
-                    if is_negated:
-                        # Invert effect: negated threat becomes mild relief; negated reward becomes mild disappointment
-                        if cat == "threat":
-                            scores["calm"] += weight * 0.7
-                            detected_cues.append(f"NOT {word} (-> relief)")
-                        elif cat == "reward":
-                            scores["threat"] += weight * 0.5
-                            detected_cues.append(f"NOT {word} (-> disappointment)")
-                    else:
-                        scores[cat] += weight
-                        detected_cues.append(f"{word} ({cat})")
+                # Check single-word or two-word ("a bit") intensifier
+                multiplier = 1.0
+                if i >= 2 and f"{words[i - 2]} {words[i - 1]}" in self.INTENSIFIERS:
+                    multiplier = self.INTENSIFIERS[f"{words[i - 2]} {words[i - 1]}"]
+                elif i > 0 and words[i - 1] in self.INTENSIFIERS:
+                    multiplier = self.INTENSIFIERS[words[i - 1]]
+
+                for cat, vocab in self.LEXICON.items():
+                    if word in vocab:
+                        weight = vocab[word] * multiplier
+                        if is_negated:
+                            if cat == "threat":
+                                scores["calm"] += weight * 0.7
+                                detected_cues.append(f"NOT {word} (-> relief)")
+                            elif cat == "stress":
+                                scores["calm"] += weight * 0.65
+                                detected_cues.append(f"NOT {word} (-> relief)")
+                            elif cat == "reward":
+                                scores["threat"] += weight * 0.5
+                                detected_cues.append(f"NOT {word} (-> disappointment)")
+                            elif cat == "calm":
+                                scores["stress"] += weight * 0.6
+                                scores["threat"] += weight * 0.35
+                                detected_cues.append(f"NOT {word} (-> unease)")
+                            elif cat == "bonding":
+                                scores["threat"] += weight * 0.45
+                                detected_cues.append(f"NOT {word} (-> friction)")
+                        else:
+                            scores[cat] += weight
+                            detected_cues.append(f"{word} ({cat})")
 
         # Non-linear saturating response
         def saturate(val: float, scale: float = 0.85) -> float:

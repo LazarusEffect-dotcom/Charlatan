@@ -27,6 +27,8 @@ if hasattr(sys.stdout, 'reconfigure'):
 
 def render_sparkline(values, width=24):
     chars = ["_", ".", "-", "=", "+", "*", "#", "%", "@"]
+    if not values:
+        return chars[0] * width
     min_v, max_v = min(values), max(values)
     if abs(max_v - min_v) < 1e-6:
         return chars[0] * width
@@ -64,10 +66,13 @@ def run_live_pipeline(mode: str = "live_web", custom_url: str = None, max_events
         print(f"\n[Stream] Scraping real text from website: {custom_url}...")
         paragraphs = RealWorldWebFeeder.scrape_website_texts(custom_url, max_paragraphs=max_events)
         for p in paragraphs:
-            r, t, _ = encoder.encode(p)
+            p_text = p.get("text", "") if isinstance(p, dict) else str(p)
+            if not p_text.strip():
+                continue
+            r, t, _ = encoder.encode(p_text)
             events.append({
-                "title": p[:60] + "...",
-                "text": p,
+                "title": p_text[:60] + ("..." if len(p_text) > 60 else ""),
+                "text": p_text,
                 "R": r,
                 "T": t,
                 "meta": "Scraped Web Segment"
@@ -137,9 +142,12 @@ def run_live_pipeline(mode: str = "live_web", custom_url: str = None, max_events
     print("\n" + "=" * 88)
     print("PHYSIOLOGICAL TRAJECTORY SUMMARY OVER REAL-WORLD DATA")
     print("=" * 88)
-    print(f"Dopamine (Reward/Drive)  : {render_sparkline(d_history)} [Min: {min(d_history):.2f}, Max: {max(d_history):.2f}]")
-    print(f"Adrenaline (Acute Shock) : {render_sparkline(a_history)} [Min: {min(a_history):.2f}, Max: {max(a_history):.2f}]")
-    print(f"Cortisol (Chronic Stress): {render_sparkline(c_history)} [Min: {min(c_history):.2f}, Max: {max(c_history):.2f}]")
+    if d_history:
+        print(f"Dopamine (Reward/Drive)  : {render_sparkline(d_history)} [Min: {min(d_history):.2f}, Max: {max(d_history):.2f}]")
+        print(f"Adrenaline (Acute Shock) : {render_sparkline(a_history)} [Min: {min(a_history):.2f}, Max: {max(a_history):.2f}]")
+        print(f"Cortisol (Chronic Stress): {render_sparkline(c_history)} [Min: {min(c_history):.2f}, Max: {max(c_history):.2f}]")
+    else:
+        print("No events were ingested for this run.")
     print("=" * 88)
 
     with open("real_world_trajectory.json", "w", encoding="utf-8") as f:

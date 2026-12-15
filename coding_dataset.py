@@ -11,10 +11,23 @@ def _first(record,keys):
 def normalize_record(record):
     if not isinstance(record,dict): return None
     prompt,response=_first(record,PROMPT_KEYS),_first(record,RESPONSE_KEYS)
+    instr=record.get('instruction')
     extra=record.get('input')
-    if prompt and extra and 'instruction' in record and isinstance(extra,str) and extra.strip(): prompt += '\n\nAdditional context:\n'+extra.strip()
+    if (
+        prompt
+        and isinstance(instr, str)
+        and instr.strip()
+        and isinstance(extra, str)
+        and extra.strip()
+        and extra.strip() != prompt
+    ):
+        prompt += '\n\nAdditional context:\n' + extra.strip()
     if not prompt or not response or prompt==response: return None
-    return {'user_text':prompt,'response':response,'emotion_idx':int(record.get('emotion_idx',4)),'source':str(record.get('source','public_coding_dataset'))}
+    try:
+        emotion_idx = int(record.get('emotion_idx', 4))
+    except (TypeError, ValueError):
+        emotion_idx = 4
+    return {'user_text':prompt,'response':response,'emotion_idx':emotion_idx,'source':str(record.get('source','public_coding_dataset'))}
 def read_records(path):
     path=Path(path)
     if path.suffix.lower()=='.jsonl':
@@ -38,7 +51,7 @@ def discover_records(input_dir):
     for path in paths:
         if path.is_file() and path.suffix.lower() in {'.jsonl','.json','.csv'}:
             try: yield from read_records(path)
-            except (OSError,ValueError,UnicodeError): continue
+            except (OSError,ValueError,UnicodeError,csv.Error): continue
 def prepare_pairs(records,max_chars=12000):
     seen=set(); pairs=[]
     for raw in records:

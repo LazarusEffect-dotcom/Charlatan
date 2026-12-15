@@ -34,40 +34,53 @@ import torch.nn.functional as F
 
 @dataclass
 class ReceptorParams:
+    # Synchronized with AssemblyReceptorEngine.default_weights
     # 1. Dopamine (D)
     alpha_D: float = 1.20   # Reward prediction error sensitivity
     gamma_D: float = 0.50   # Vmax of Michaelis-Menten reuptake
     K_D: float = 0.40       # Michaelis constant (half-saturation)
-    beta_D: float = 0.85    # Serotonergic cross-inhibition strength
+    beta_D: float = 0.70    # Serotonergic cross-inhibition strength
 
     # 2. Serotonin (S)
-    Lambda_S: float = 0.70  # GABA-gated baseline synthesis
+    Lambda_S: float = 0.80  # GABA-gated baseline synthesis
     S_max: float = 1.00     # Saturation carrying capacity
-    gamma_S: float = 0.25   # Baseline clearance rate
+    gamma_S: float = 0.20   # Baseline clearance rate
 
     # 3. Oxytocin (O)
     alpha_O: float = 0.80   # Dopamine-driven bonding affinity
-    gamma_O: float = 0.30   # Degradation rate
+    gamma_O: float = 0.25   # Degradation rate
 
     # 4. Endorphins (E)
     alpha_E: float = 1.50   # Pain/stress suppression gain
-    gamma_E: float = 0.60   # Rapid peptide degradation rate
+    gamma_E: float = 0.50   # Rapid peptide degradation rate
 
     # 5. Adrenaline (A)
-    alpha_A: float = 2.00   # Acute threat excitation gain
-    gamma_A: float = 0.90   # Rapid enzymatic clearance
+    alpha_A: float = 2.20   # Acute threat excitation gain
+    gamma_A: float = 1.10   # Rapid enzymatic clearance
 
     # 6. Norepinephrine (N)
     alpha_N: float = 1.10   # Adrenaline downstream locus-coeruleus coupling
-    gamma_N: float = 0.45   # Clearance rate
+    gamma_N: float = 0.60   # Clearance rate
 
     # 7. Cortisol (C)
-    alpha_C: float = 0.35   # Chronic stress HPA-axis accumulation rate
-    gamma_C: float = 0.08   # Very slow clearance (chronic retention)
+    alpha_C: float = 0.40   # Chronic stress HPA-axis accumulation rate
+    gamma_C: float = 0.12   # Very slow clearance (chronic retention)
 
     # 8. GABA (G)
-    alpha_G: float = 0.90   # Serotonin-catalyzed inhibitory synthesis
-    gamma_G: float = 0.35   # Clearance rate
+    alpha_G: float = 1.10   # Serotonin-catalyzed inhibitory synthesis
+    gamma_G: float = 0.30   # Clearance rate
+
+    def to_assembly_weights(self) -> torch.Tensor:
+        return torch.tensor([
+            self.alpha_D, self.beta_D,
+            self.Lambda_S, self.gamma_S,
+            self.alpha_O, self.gamma_O,
+            self.alpha_E, self.gamma_E,
+            self.alpha_A, self.gamma_A,
+            self.alpha_N, self.gamma_N,
+            self.alpha_C, self.gamma_C,
+            self.alpha_G, self.gamma_G,
+        ], dtype=torch.float32)
 
 
 # ==============================================================================
@@ -160,12 +173,12 @@ class VectorisedEmotionRNN(nn.Module):
 
     def step_assembly(self, h: torch.Tensor, x: torch.Tensor, dt: float = None) -> torch.Tensor:
         """
-        Executes exact continuous step via hardware-accelerated x86-64 SSE SIMD assembly
-        compiled directly from neural.s (neural_core.dll).
+        Executes exact continuous step via AssemblyReceptorEngine using this instance's ReceptorParams.
         """
         from neural_assembly import AssemblyReceptorEngine
         dt = dt if dt is not None else self.dt
-        return AssemblyReceptorEngine.get_instance().step_torch(h, x, dt=dt)
+        w = self.p.to_assembly_weights().to(device=h.device)
+        return AssemblyReceptorEngine.get_instance().step_torch(h, x, dt=dt, weights=w)
 
     def step(self, h: torch.Tensor, x: torch.Tensor, dt: float = None, use_assembly: bool = True) -> torch.Tensor:
         """Preferred unified step: uses assembly SIMD if available, falls back to RK4."""
@@ -234,7 +247,8 @@ class AnthropicAffectiveLLMBridge(nn.Module):
         """
         Decomposes the 8-D state into operational cognitive parameters for an LLM agent.
         """
-        D, S, O, E, A, N, C, G = [h[i].item() for i in range(8)]
+        h_flat = h[0] if h.ndim > 1 else h
+        D, S, O, E, A, N, C, G = [float(h_flat[i].item()) for i in range(8)]
 
         # 1. Effective Sampling Temperature (Curiosity / Exploration vs Determinism)
         # Dopamine drives curiosity/exploration; Serotonin and GABA enforce grounded stability.
@@ -317,10 +331,13 @@ class RealWorldAffectiveEnvironment:
             print(f"[Environment] Scraping live real-world text from: {self.custom_url}...")
             paragraphs = RealWorldWebFeeder.scrape_website_texts(self.custom_url, max_paragraphs=10)
             for p in paragraphs:
-                r, t, meta = encoder.encode(p)
+                p_text = p.get("text", "") if isinstance(p, dict) else str(p)
+                if not p_text.strip():
+                    continue
+                r, t, meta = encoder.encode(p_text)
                 events.append({
-                    "title": p[:60] + "...",
-                    "text": p,
+                    "title": p_text[:60] + ("..." if len(p_text) > 60 else ""),
+                    "text": p_text,
                     "R": r,
                     "T": t,
                     "category": "Web Scraped Content"

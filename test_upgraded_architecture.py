@@ -1,5 +1,5 @@
 """
-Comprehensive Test Suite for Upgraded Affective ANN Architecture (v2.0)
+Comprehensive Test Suite for Upgraded Affective ANN Architecture (v3.0 Transformer)
 Executes all 15 required verification tests:
 1. Compile all Python files.
 2. Instantiate the upgraded model.
@@ -10,10 +10,10 @@ Executes all 15 required verification tests:
 7. Perform a real backward pass.
 8. Verify that gradients are generated across all trainable parameters.
 9. Perform an optimizer update (weights change verified).
-10. Save a v2.0 checkpoint with full metadata.
+10. Save a v3.0 checkpoint with full metadata.
 11. Reload the checkpoint.
 12. Verify that predictions before and after reload match identically.
-13. Test loading legacy checkpoints (3.98 MB and 1.38 MB) using the migration mechanism.
+13. Test loading legacy checkpoints using the migration mechanism.
 14. Test the Training Studio's training API (start, status, stop, reset, metrics).
 15. Verify that frontend telemetry & metrics continue updating.
 """
@@ -34,10 +34,6 @@ from enhanced_dataset_manager import EnhancedDatasetManager
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
-
-print("=" * 86)
-print("AFFECTIVE NEURAL NETWORK v2.0 - ARCHITECTURE VERIFICATION TEST SUITE")
-print("=" * 86)
 
 passed_tests = []
 failed_tests = []
@@ -85,32 +81,36 @@ def test_compile_all():
         if os.path.exists(f):
             py_compile.compile(f, doraise=True)
             compiled.append(f)
-    return f"Successfully compiled {len(compiled)} python files without syntax errors."
-
-run_test(1, "Compile all Python files", test_compile_all)
+    print(f"Successfully compiled {len(compiled)} python files without syntax errors.")
 
 
 # -------------------------------------------------------------
 # Test 2: Instantiate the upgraded model
 # -------------------------------------------------------------
 model_instance = None
+_saved_checkpoint_model_id = None
 def test_instantiate_model():
-    global model_instance
+    global model_instance, sample_batch_tokens, forward_outputs, loss_val, reloaded_model, _saved_checkpoint_model_id
     device = core.get_device()
     model_instance = core.AffectiveANNModel(vocab_size=8192, embed_dim=128, hidden_dim=128).to(device)
+    sample_batch_tokens = None
+    forward_outputs = None
+    loss_val = None
+    reloaded_model = None
+    _saved_checkpoint_model_id = None
     assert model_instance is not None
     assert model_instance.vocab_size == 8192
     assert model_instance.embed_dim == 128
     assert model_instance.hidden_dim == 128
-    return f"AffectiveANNModel instantiated on {device} (vocab=8192, embed=128, hidden=128, Transformer 2-layers)."
-
-run_test(2, "Instantiate the upgraded model", test_instantiate_model)
+    print(f"AffectiveANNModel instantiated on {device} (vocab=8192, embed=128, hidden=128, Transformer 2-layers).")
 
 
 # -------------------------------------------------------------
 # Test 3: Print the exact parameter count
 # -------------------------------------------------------------
 def test_parameter_counts():
+    if model_instance is None:
+        test_instantiate_model()
     counts = model_instance.get_parameter_counts()
     print("      Parameter Breakdown:")
     print(f"        * Total Parameters:       {counts['total_parameters']:,}")
@@ -130,16 +130,14 @@ def test_parameter_counts():
     assert counts["drive_head_parameters"] == 41477
     assert counts["steering_head_parameters"] == 42696
 
-    # Verify Causal Transformer LM sweet-spot preset (~65.5M params)
+    # Verify Causal Transformer LM sweet-spot preset (~65.9M params)
     from transformer_language_model import TransformerConfig, TransformerLanguageModel
     cfg = TransformerConfig.config_sweet_spot()
     tlm = TransformerLanguageModel(cfg)
     tlm_params = sum(p.numel() for p in tlm.parameters())
     assert 60_000_000 <= tlm_params <= 75_000_000, f"Transformer LM outside sweet spot: {tlm_params:,}"
     print(f"\n      Transformer LM sweet-spot verified: {tlm_params:,} params")
-    return f"Exact count verified: {counts['total_parameters']:,} trainable parameters."
-
-run_test(3, "Print the exact parameter count", test_parameter_counts)
+    print(f"Exact count verified: {counts['total_parameters']:,} trainable parameters.")
 
 
 # -------------------------------------------------------------
@@ -149,6 +147,8 @@ sample_batch_tokens = None
 forward_outputs = None
 def test_forward_pass():
     global sample_batch_tokens, forward_outputs
+    if model_instance is None:
+        test_instantiate_model()
     device = next(model_instance.parameters()).device
     prompts = [
         "Major outage on us-east-1 production cluster! Pods in CrashLoopBackOff.",
@@ -159,15 +159,15 @@ def test_forward_pass():
     sample_batch_tokens = model_instance.tokenizer.batch_tokenize(prompts).to(device)
     forward_outputs = model_instance.forward_understanding(sample_batch_tokens)
     sem_embed, logits, drives = forward_outputs
-    return f"Batch forward pass succeeded for {len(prompts)} sequences. Tokens: {list(sample_batch_tokens.shape)}"
-
-run_test(4, "Run forward pass using batch of sample tokens", test_forward_pass)
+    print(f"Batch forward pass succeeded for {len(prompts)} sequences. Tokens: {list(sample_batch_tokens.shape)}")
 
 
 # -------------------------------------------------------------
 # Test 5: Verify all output shapes
 # -------------------------------------------------------------
 def test_verify_output_shapes():
+    if forward_outputs is None:
+        test_forward_pass()
     sem_embed, logits, drives = forward_outputs
     B = 4
     assert sem_embed.shape == (B, 256), f"Semantic embed shape mismatch: {sem_embed.shape} != ({B}, 256)"
@@ -186,12 +186,10 @@ def test_verify_output_shapes():
     assert "arousal" in steering_dict
     assert "affective_stance" in steering_dict
 
-    return (
+    print(
         f"Verified: Semantic [B, 256]={list(sem_embed.shape)}, Emotion Logits [B, 7]={list(logits.shape)}, "
         f"Drives [B, 5]={list(drives.shape)}, Steering [B, 8]={list(raw_steering.shape)}."
     )
-
-run_test(5, "Verify all output shapes", test_verify_output_shapes)
 
 
 # -------------------------------------------------------------
@@ -200,6 +198,8 @@ run_test(5, "Verify all output shapes", test_verify_output_shapes)
 loss_val = None
 def test_calculate_loss():
     global loss_val
+    if forward_outputs is None:
+        test_forward_pass()
     device = next(model_instance.parameters()).device
     sem_embed, logits, drives = forward_outputs
 
@@ -224,26 +224,30 @@ def test_calculate_loss():
     loss_steering = mse_fn(steering_preds, target_steering)
     loss_val = loss_ce + 1.25 * loss_drive + 0.5 * loss_steering
     assert loss_val.item() > 0.0
-    return f"Multi-task training loss calculated: Total={loss_val.item():.4f} (CE={loss_ce.item():.4f}, Drive={loss_drive.item():.4f}, Steering={loss_steering.item():.4f})"
-
-run_test(6, "Calculate a training loss", test_calculate_loss)
+    print(f"Multi-task training loss calculated: Total={loss_val.item():.4f} (CE={loss_ce.item():.4f}, Drive={loss_drive.item():.4f}, Steering={loss_steering.item():.4f})")
 
 
 # -------------------------------------------------------------
 # Test 7: Perform a real backward pass
 # -------------------------------------------------------------
-def test_backward_pass():
+def _run_fresh_forward_loss_and_backward():
+    """Establish fresh forward activations, loss, and gradients independently of test order."""
+    test_forward_pass()
+    test_calculate_loss()
     model_instance.zero_grad()
-    loss_val.backward(retain_graph=True)
-    return "Backward pass executed successfully without runtime errors."
+    loss_val.backward()
 
-run_test(7, "Perform a real backward pass", test_backward_pass)
+
+def test_backward_pass():
+    _run_fresh_forward_loss_and_backward()
+    print("Backward pass executed successfully without runtime errors.")
 
 
 # -------------------------------------------------------------
 # Test 8: Verify that gradients are generated
 # -------------------------------------------------------------
 def test_verify_gradients():
+    _run_fresh_forward_loss_and_backward()
     grad_counts = 0
     zero_grad_names = []
     for name, param in model_instance.named_parameters():
@@ -256,15 +260,14 @@ def test_verify_gradients():
                 zero_grad_names.append(name)
 
     assert grad_counts > 0, "No gradients were generated!"
-    return f"Gradients generated and verified across {grad_counts} parameter tensors in encoder, emotion head, and drive head."
-
-run_test(8, "Verify that gradients are generated", test_verify_gradients)
+    print(f"Gradients generated and verified across {grad_counts} parameter tensors in encoder, emotion head, and drive head.")
 
 
 # -------------------------------------------------------------
 # Test 9: Perform an optimizer update
 # -------------------------------------------------------------
 def test_optimizer_update():
+    _run_fresh_forward_loss_and_backward()
     opt = optim.AdamW(model_instance.parameters(), lr=0.005)
     # Record weight snapshots
     p_before = model_instance.encoder.out_proj[0].weight.clone()
@@ -273,9 +276,7 @@ def test_optimizer_update():
     p_after = model_instance.encoder.out_proj[0].weight
     diff = (p_after - p_before).abs().sum().item()
     assert diff > 1e-6, f"Weights did not change after optimizer step (diff={diff})"
-    return f"Optimizer AdamW step performed; parameter tensor diff={diff:.6f} > 0."
-
-run_test(9, "Perform an optimizer update", test_optimizer_update)
+    print(f"Optimizer AdamW step performed; parameter tensor diff={diff:.6f} > 0.")
 
 
 # -------------------------------------------------------------
@@ -283,6 +284,9 @@ run_test(9, "Perform an optimizer update", test_optimizer_update)
 # -------------------------------------------------------------
 temp_ckpt_file = "test_run_trained_ann_v2.pt"
 def test_save_checkpoint():
+    global _saved_checkpoint_model_id
+    if model_instance is None:
+        test_instantiate_model()
     opt = optim.AdamW(model_instance.parameters(), lr=0.0015)
     sched = optim.lr_scheduler.CosineAnnealingLR(opt, T_max=10)
     val_metrics = {
@@ -302,9 +306,8 @@ def test_save_checkpoint():
     assert os.path.exists(temp_ckpt_file)
     fsize = os.path.getsize(temp_ckpt_file) / (1024 * 1024)
     assert ckpt["checkpoint_format_version"] == "3.0"
-    return f"Checkpoint saved to '{temp_ckpt_file}' ({fsize:.2f} MB) with full v3.0 metadata, architecture config, and val metrics."
-
-run_test(10, "Save a checkpoint", test_save_checkpoint)
+    _saved_checkpoint_model_id = id(model_instance)
+    print(f"Checkpoint saved to '{temp_ckpt_file}' ({fsize:.2f} MB) with full v3.0 metadata, architecture config, and val metrics.")
 
 
 # -------------------------------------------------------------
@@ -313,64 +316,101 @@ run_test(10, "Save a checkpoint", test_save_checkpoint)
 reloaded_model = None
 def test_reload_checkpoint():
     global reloaded_model
+    if (
+        model_instance is None
+        or _saved_checkpoint_model_id != id(model_instance)
+        or not os.path.exists(temp_ckpt_file)
+    ):
+        test_save_checkpoint()
     device = next(model_instance.parameters()).device
     reloaded_model = core.AffectiveANNModel(vocab_size=8192, embed_dim=128, hidden_dim=128).to(device)
     raw_ckpt, migration = core.load_checkpoint(reloaded_model, temp_ckpt_file, device=device)
     assert migration["pct_transferred"] == 100.0, f"Expected 100% transfer, got {migration['pct_transferred']}%"
     assert migration["architecture_changed"] is False
     assert raw_ckpt["checkpoint_format_version"] == "3.0"
-    return f"Reloaded successfully: 100% parameter match ({migration['transferred_parameters']:,} parameters transferred)."
-
-run_test(11, "Reload the checkpoint", test_reload_checkpoint)
+    print(f"Reloaded successfully: 100% parameter match ({migration['transferred_parameters']:,} parameters transferred).")
 
 
 # -------------------------------------------------------------
 # Test 12: Verify predictions before and after reload match
 # -------------------------------------------------------------
 def test_predictions_match():
-    model_instance.eval()
-    reloaded_model.eval()
+    import tempfile
 
-    h_test = np.array([0.22, 0.65, 0.35, 0.05, 0.02, 0.08, 0.10, 0.70])
-    test_text = "All telemetry streams are optimal, incident resolved."
+    if model_instance is None:
+        test_instantiate_model()
+    device = next(model_instance.parameters()).device
+    fd, snap_path = tempfile.mkstemp(prefix="pred_snap_", suffix=".pt")
+    os.close(fd)
+    try:
+        core.save_checkpoint(model=model_instance, filepath=snap_path, epoch=1, training_loss=0.1)
+        snap_reloaded = core.AffectiveANNModel(vocab_size=8192, embed_dim=128, hidden_dim=128).to(device)
+        core.load_checkpoint(snap_reloaded, snap_path, device=device)
 
-    with torch.no_grad():
-        pred_before = model_instance.process_text_turn(test_text, h_test)
-        pred_after = reloaded_model.process_text_turn(test_text, h_test)
+        model_instance.eval()
+        snap_reloaded.eval()
 
-    assert pred_before["detected_emotion"] == pred_after["detected_emotion"]
-    assert abs(pred_before["confidence"] - pred_after["confidence"]) < 1e-4
-    assert np.allclose(pred_before["h_raw"], pred_after["h_raw"], atol=1e-5)
-    assert pred_before["cognitive_steering"]["effective_temperature"] == pred_after["cognitive_steering"]["effective_temperature"]
+        h_test = np.array([0.22, 0.65, 0.35, 0.05, 0.02, 0.08, 0.10, 0.70])
+        test_text = "All telemetry streams are optimal, incident resolved."
 
-    return (
+        with torch.no_grad():
+            pred_before = model_instance.process_text_turn(test_text, h_test)
+            pred_after = snap_reloaded.process_text_turn(test_text, h_test)
+
+        assert pred_before["detected_emotion"] == pred_after["detected_emotion"]
+        assert abs(pred_before["confidence"] - pred_after["confidence"]) < 1e-4
+        assert np.allclose(pred_before["h_raw"], pred_after["h_raw"], atol=1e-5)
+        assert pred_before["cognitive_steering"]["effective_temperature"] == pred_after["cognitive_steering"]["effective_temperature"]
+    finally:
+        if os.path.exists(snap_path):
+            os.remove(snap_path)
+        if os.path.exists(temp_ckpt_file):
+            os.remove(temp_ckpt_file)
+
+    print(
         f"Verified: Detected Emotion ('{pred_before['detected_emotion']}'), "
         f"Confidence ({pred_before['confidence']}), and Steered Temp ({pred_before['cognitive_steering']['effective_temperature']}) match identically."
     )
-
-run_test(12, "Verify predictions match before and after reload", test_predictions_match)
 
 
 # -------------------------------------------------------------
 # Test 13: Test loading the old checkpoint using migration mechanism
 # -------------------------------------------------------------
 def test_migration_mechanism():
+    import tempfile
+
     device = core.get_device()
 
-    # 13a: Test 3.98 MB Kaggle legacy checkpoint
+    # 13a: Test synthetic v1 Kaggle legacy checkpoint migration
     m_kaggle = core.AffectiveANNModel(vocab_size=8192).to(device)
-    ckpt_kaggle_path = "trained_dynamic_affective_ann .pt"
-    if os.path.exists(ckpt_kaggle_path):
-        raw_k, mig_k = core.load_checkpoint(m_kaggle, ckpt_kaggle_path, device=device)
-        print(f"      * 3.98 MB Kaggle Legacy Checkpoint: {mig_k['summary']}")
+    with tempfile.NamedTemporaryFile(suffix=".pt", delete=False) as tf:
+        legacy_ckpt_path = tf.name
+    try:
+        legacy_sd = {
+            "encoder.embedding.weight": torch.randn(8192, 128),
+            "encoder.gru.weight_ih_l0": torch.randn(192, 64),
+            "emotion_head.0.weight": torch.randn(128, 256),
+            "emotion_head.0.bias": torch.zeros(128),
+        }
+        torch.save(
+            {
+                "val_accuracy": 82.5,
+                "optimizer_state_dict": {},
+                "model_state_dict": legacy_sd,
+            },
+            legacy_ckpt_path,
+        )
+        raw_k, mig_k = core.load_checkpoint(m_kaggle, legacy_ckpt_path, device=device, weights_only=True)
+        print(f"      * Synthetic v1 Kaggle Legacy Checkpoint: {mig_k['summary']}")
         assert mig_k["format_detected"] == "v1_kaggle_legacy"
         assert mig_k["must_reset_optimizer"] is True
         assert mig_k["transferred_parameters"] > 0
         assert mig_k["reinitialized_parameters"] > 0
-    else:
-        print("      * (3.98 MB checkpoint not found at path; skipped)")
+    finally:
+        if os.path.exists(legacy_ckpt_path):
+            os.remove(legacy_ckpt_path)
 
-    # 13b: Test 1.38 MB local legacy checkpoint
+    # 13b: Test local checkpoint (including migration onto an already 4-bit quantized model)
     m_local = core.AffectiveANNModel(vocab_size=8192).to(device)
     ckpt_local_path = "trained_dynamic_affective_ann.pt"
     if os.path.exists(ckpt_local_path):
@@ -379,9 +419,13 @@ def test_migration_mechanism():
         assert mig_l["format_detected"] in ["v1_local_legacy", "v2_legacy_gru", "v3_transformer"]
         assert mig_l["total_parameters"] == 1489757
 
-    return "Migration mechanism successfully identified legacy formats, transferred compatible tensors, initialized new layers, and flagged fresh optimizer requirement."
+        m_quant = core.AffectiveANNModel(vocab_size=8192).to(device)
+        m_quant.quantize_4bit()
+        _, mig_q = core.load_checkpoint(m_quant, ckpt_local_path, device=device)
+        assert m_quant.is_quantized is True
+        assert mig_q["transferred_parameters"] == mig_l["transferred_parameters"]
 
-run_test(13, "Test loading legacy checkpoints via migration", test_migration_mechanism)
+    print("Migration mechanism successfully identified legacy formats, transferred compatible tensors, initialized new layers, and flagged fresh optimizer requirement.")
 
 
 # -------------------------------------------------------------
@@ -423,10 +467,9 @@ def test_training_api():
     print(f"      * Completed status: state={final_status['state']}, loss={final_status['loss']}, val_loss={final_status.get('val_loss')}")
     assert final_status["state"] in ["completed", "stopped"]
     assert "parameter_counts" in final_status
+    assert "loss_steering" in final_status
 
-    return f"Training Studio API verified: Run completed in state '{final_status['state']}' with live loss and telemetry."
-
-run_test(14, "Test Training Studio training API", test_training_api)
+    print(f"Training Studio API verified: Run completed in state '{final_status['state']}' with live loss and telemetry.")
 
 
 # -------------------------------------------------------------
@@ -452,27 +495,53 @@ def test_frontend_metrics():
     assert "response_text" in turn
     assert len(turn["response_text"]) > 10
 
-    return (
+    print(
         f"Frontend telemetry & turn contracts intact. Turn output: emotion={turn['detected_emotion']}, "
         f"confidence={turn['confidence']}, stance={turn['cognitive_steering']['affective_stance']}."
     )
 
-run_test(15, "Verify frontend telemetry and metrics contracts", test_frontend_metrics)
 
+def main() -> int:
+    print("=" * 86)
+    print("AFFECTIVE NEURAL NETWORK v3.0 - ARCHITECTURE VERIFICATION TEST SUITE")
+    print("=" * 86)
+    passed_tests.clear()
+    failed_tests.clear()
+    suite = [
+        (1, "Compile all Python files", test_compile_all),
+        (2, "Instantiate the upgraded model", test_instantiate_model),
+        (3, "Print the exact parameter count", test_parameter_counts),
+        (4, "Run forward pass using batch of sample tokens", test_forward_pass),
+        (5, "Verify all output shapes", test_verify_output_shapes),
+        (6, "Calculate a training loss", test_calculate_loss),
+        (7, "Perform a real backward pass", test_backward_pass),
+        (8, "Verify that gradients are generated", test_verify_gradients),
+        (9, "Perform an optimizer update", test_optimizer_update),
+        (10, "Save a checkpoint", test_save_checkpoint),
+        (11, "Reload the checkpoint", test_reload_checkpoint),
+        (12, "Verify predictions match before and after reload", test_predictions_match),
+        (13, "Test loading legacy checkpoints via migration", test_migration_mechanism),
+        (14, "Test Training Studio training API", test_training_api),
+        (15, "Verify frontend telemetry and metrics contracts", test_frontend_metrics),
+    ]
+    for num, name, fn in suite:
+        run_test(num, name, fn)
 
-# Cleanup temporary checkpoint file
-if os.path.exists(temp_ckpt_file):
-    os.remove(temp_ckpt_file)
+    if os.path.exists(temp_ckpt_file):
+        os.remove(temp_ckpt_file)
 
-print("\n" + "=" * 86)
-print(f"RESULTS: {len(passed_tests)} / 15 TESTS PASSED, {len(failed_tests)} FAILED")
-print("=" * 86)
+    print("\n" + "=" * 86)
+    print(f"RESULTS: {len(passed_tests)} / {len(suite)} TESTS PASSED, {len(failed_tests)} FAILED")
+    print("=" * 86)
 
-if failed_tests:
-    print("FAILED TESTS:")
-    for num, name, err in failed_tests:
-        print(f"  * Test {num}: {name} -> {err}")
-    sys.exit(1)
-else:
+    if failed_tests:
+        print("FAILED TESTS:")
+        for num, name, err in failed_tests:
+            print(f"  * Test {num}: {name} -> {err}")
+        return 1
     print("ALL 15 VERIFICATION TESTS PASSED SUCCESSFULLY!")
-    sys.exit(0)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

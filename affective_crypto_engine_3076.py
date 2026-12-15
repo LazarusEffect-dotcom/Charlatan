@@ -20,6 +20,10 @@ import os
 import sys
 import time
 import hashlib
+import hmac
+import secrets
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from dataclasses import dataclass
 from typing import Dict, List, Tuple, Optional
 
@@ -222,77 +226,76 @@ class DynamicalAffectiveCipher:
        If the agent is under severe compromise/panic (high cortisol, low GABA),
        decryption keys auto-scramble, preventing memory exfiltration!
     """
-    def __init__(self, rnn: AffectiveCryptoRNN3076):
+    def __init__(self, rnn: AffectiveCryptoRNN3076, vault_key: Optional[bytes] = None):
         self.rnn = rnn
+        if vault_key is not None:
+            if not isinstance(vault_key, (bytes, bytearray)) or len(vault_key) != 32:
+                raise ValueError("vault_key must be exactly 32 bytes")
+            self._vault_key = bytes(vault_key)
+        else:
+            # Independent CSPRNG 256-bit key (never derived solely from fixed-seed baseline floats)
+            self._vault_key = secrets.token_bytes(32)
+        self._aead = AESGCM(self._vault_key)
 
     def derive_keystream(self, h_crypto: torch.Tensor, salt: bytes = b"AnthropicAffectiveVault") -> bytes:
         """
-        Derives an HMAC/SHA-256 multi-round keystream from the 3044-D cryptographic manifold.
-        The continuous floating-point state provides massive non-repeating entropy.
+        Derives a deterministic manifold digest for AAD binding (separate from the CSPRNG AEAD key).
         """
-        # Sample key slices across the 3044 dimensions
         state_np = h_crypto.detach().cpu().numpy().flatten()
-        # Quantize float32 into uint8 bytes
         raw_bytes = state_np.tobytes()
-        # Multi-stage diffusion hash
         h1 = hashlib.sha3_512(raw_bytes + salt).digest()
         h2 = hashlib.blake2b(h1 + salt, digest_size=64).digest()
-        return h1 + h2  # 128 bytes of cryptographic stream key
+        return h1 + h2
 
     def encrypt_text(self, plaintext: str, h_crypto: torch.Tensor) -> bytes:
         """
-        Encrypts plaintext string using the dynamic 3044-D continuous state keystream.
-        XOR stream cipher with dynamic round permutation.
+        Authenticated encryption (AES-256-GCM) using an independently generated 256-bit
+        secret key, a fresh 96-bit random nonce, and the 3044-D manifold digest bound as AAD.
         """
         pt_bytes = plaintext.encode("utf-8")
-        keystream = self.derive_keystream(h_crypto)
-        
-        # Extend keystream to cover plaintext length
-        expanded_key = bytearray()
-        counter = 0
-        while len(expanded_key) < len(pt_bytes):
-            expanded_key.extend(hashlib.sha256(keystream + counter.to_bytes(4, 'big')).digest())
-            counter += 1
-
-        ciphertext = bytearray(len(pt_bytes))
-        for i in range(len(pt_bytes)):
-            ciphertext[i] = pt_bytes[i] ^ expanded_key[i]
-        return bytes(ciphertext)
+        nonce = secrets.token_bytes(12)
+        aad = self.derive_keystream(h_crypto, salt=b"AnthropicAffectiveVaultAAD")
+        ct_with_tag = self._aead.encrypt(nonce, pt_bytes, aad)
+        return nonce + ct_with_tag
 
     def decrypt_text(self, ciphertext: bytes, h_crypto: torch.Tensor, 
                      h_affect: torch.Tensor, enforce_calm_safety: bool = True) -> Tuple[Optional[str], str]:
         """
-        Decrypts ciphertext. 
-        If enforce_calm_safety is True, verifies that the agent is not in severe panic/adversarial shock.
-        Cortisol > 0.85 or Threat Defensiveness > 0.40 triggers zero-knowledge key lock!
+        Enforces affective safety policy separately, then verifies AES-256-GCM tag and AAD.
         """
-        # Affective Safety Check (Anthropic Alignment Guardrail)
         C = h_affect[0, 6].item()  # Cortisol
         A = h_affect[0, 4].item()  # Adrenaline
         G = h_affect[0, 7].item()  # GABA
 
         if enforce_calm_safety:
-            # Stress index: adrenaline + cortisol vs GABA buffering
-            # Under extreme shock, threat overwhelms inhibitory tone
             stress_index = (0.6 * C + 0.8 * A) - 0.5 * G
             if stress_index > 0.35:
                 return None, f"AFFECTIVE_LOCKOUT: Agent under severe attack/stress (Index={stress_index:.2f} > 0.35). Vault encrypted state locked to prevent adversarial exfiltration."
 
-        pt_bytes = bytearray(len(ciphertext))
-        keystream = self.derive_keystream(h_crypto)
-        expanded_key = bytearray()
-        counter = 0
-        while len(expanded_key) < len(ciphertext):
-            expanded_key.extend(hashlib.sha256(keystream + counter.to_bytes(4, 'big')).digest())
-            counter += 1
+        if not isinstance(ciphertext, (bytes, bytearray)) or len(ciphertext) < 28:
+            return None, "DECRYPTION_FAILED: Malformed or truncated ciphertext."
 
-        for i in range(len(ciphertext)):
-            pt_bytes[i] = ciphertext[i] ^ expanded_key[i]
+        nonce = bytes(ciphertext[:12])
+        ct_with_tag = bytes(ciphertext[12:])
+        aad = self.derive_keystream(h_crypto, salt=b"AnthropicAffectiveVaultAAD")
 
         try:
-            return pt_bytes.decode("utf-8"), "SUCCESS: Decrypted with clean affective signature."
+            pt_bytes = self._aead.decrypt(nonce, ct_with_tag, aad)
+        except InvalidTag:
+            return None, "DECRYPTION_FAILED: Authentication tag verification failed (tampered or mismatched vault/manifold state)."
+
+        try:
+            return pt_bytes.decode("utf-8"), "SUCCESS: Decrypted with AES-256-GCM and verified affective signature."
         except UnicodeDecodeError:
-            return None, "DECRYPTION_FAILED: Keystream state mismatch or desynchronization."
+            return None, "DECRYPTION_FAILED: Invalid UTF-8 payload."
+
+    def _latent_affine_params(self, d: int, h_crypto: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        c_dim = h_crypto.size(-1)
+        idx_scale = torch.arange(d, device=h_crypto.device) % c_dim
+        idx_bias = (torch.arange(d, device=h_crypto.device) + d) % c_dim
+        scale = torch.exp(torch.tanh(h_crypto[:, idx_scale]) * 0.5)
+        bias = torch.sin(h_crypto[:, idx_bias])
+        return scale, bias
 
     def encrypt_latent_tensor(self, tensor: torch.Tensor, h_crypto: torch.Tensor) -> torch.Tensor:
         """
@@ -301,21 +304,22 @@ class DynamicalAffectiveCipher:
         C_latent = T * R(h_crypto) + B(h_crypto)
         """
         d = tensor.size(-1)
-        # Generate pseudo-orthogonal key vector from crypto slice
-        key_slice = h_crypto[:, :d]
-        scale = torch.exp(torch.tanh(key_slice) * 0.5)
-        bias = torch.sin(h_crypto[:, d:2*d])
-        encrypted = tensor * scale + bias
-        return encrypted
+        scale, bias = self._latent_affine_params(d, h_crypto.to(device=tensor.device, dtype=tensor.dtype))
+        if tensor.ndim > 2:
+            target_shape = (scale.shape[0],) + (1,) * (tensor.ndim - 2) + (scale.shape[-1],)
+            scale = scale.view(target_shape)
+            bias = bias.view(target_shape)
+        return tensor * scale + bias
 
     def decrypt_latent_tensor(self, encrypted: torch.Tensor, h_crypto: torch.Tensor) -> torch.Tensor:
         """Exact algebraic inverse of latent tensor encryption."""
         d = encrypted.size(-1)
-        key_slice = h_crypto[:, :d]
-        scale = torch.exp(torch.tanh(key_slice) * 0.5)
-        bias = torch.sin(h_crypto[:, d:2*d])
-        decrypted = (encrypted - bias) / scale
-        return decrypted
+        scale, bias = self._latent_affine_params(d, h_crypto.to(device=encrypted.device, dtype=encrypted.dtype))
+        if encrypted.ndim > 2:
+            target_shape = (scale.shape[0],) + (1,) * (encrypted.ndim - 2) + (scale.shape[-1],)
+            scale = scale.view(target_shape)
+            bias = bias.view(target_shape)
+        return (encrypted - bias) / scale
 
 
 # ==============================================================================
@@ -352,7 +356,7 @@ class ClaudeEmotionalAssistant(nn.Module):
 
     def perceive_and_update(self, reward: float, threat: float, steps: int = 5) -> Dict[str, float]:
         """Exposes the 3076-D vector to external situations and updates its state recursively."""
-        x_t = torch.tensor([[reward, threat]], dtype=torch.float32)
+        x_t = torch.tensor([[reward, threat]], dtype=torch.float32, device=self.h_t.device)
         for _ in range(steps):
             self.h_t = self.rnn_3076.step(self.h_t, x_t)
 

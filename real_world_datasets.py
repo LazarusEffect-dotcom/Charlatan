@@ -3,13 +3,213 @@ Real-World Affective Datasets & Live Web Scrapers
 Ingests actual real-world incidents, conversations, and live web streams (no hardcoded fake phases).
 """
 
+import http.client
+import ipaddress
 import os
 import json
+import socket
+import ssl
+import urllib.parse
 import urllib.request
 import urllib.error
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from bs4 import BeautifulSoup
+
+MAX_SCRAPE_BYTES = 2 * 1024 * 1024  # 2 MiB safety cap
+
+
+def resolve_and_validate_public_http_url(url: str) -> Tuple[str, List[str]]:
+    """Validate that a URL targets a public HTTP(S) host and return `(clean_url, validated_ips)`."""
+    raw = str(url or "").strip()
+    parsed = urllib.parse.urlparse(raw)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Only http:// and https:// URLs are allowed.")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("URL must contain a valid hostname.")
+    if host in ("localhost", "localhost.localdomain") or host.endswith((".local", ".internal")):
+        raise ValueError(f"Blocked internal/local hostname: {host!r}")
+
+    try:
+        infos = socket.getaddrinfo(
+            host,
+            parsed.port or (443 if parsed.scheme == "https" else 80),
+            type=socket.SOCK_STREAM,
+        )
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve hostname {host!r}: {exc}") from exc
+
+    if not infos:
+        raise ValueError(f"No DNS records found for hostname {host!r}")
+
+    validated_ips: List[str] = []
+    seen = set()
+    for info in infos:
+        ip_str = str(info[4][0])
+        raw_ip = ipaddress.ip_address(ip_str)
+        ip_obj = getattr(raw_ip, "ipv4_mapped", None) or raw_ip
+        if (
+            not ip_obj.is_global
+            or ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+            or (isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in ipaddress.ip_network("100.64.0.0/10"))
+        ):
+            raise ValueError(f"Blocked non-public IP destination ({ip_str}) for host {host!r}")
+        if ip_str not in seen:
+            seen.add(ip_str)
+            validated_ips.append(ip_str)
+
+    return raw, validated_ips
+
+
+def validate_public_http_url(url: str) -> str:
+    """Validate that a URL targets a public HTTP(S) host and is safe against SSRF."""
+    clean_url, _ = resolve_and_validate_public_http_url(url)
+    return clean_url
+
+
+def _connect_validated_ips(
+    targets: List[str], port: int, timeout, source_address
+) -> socket.socket:
+    """Try each pre-validated IP on connection OSError without re-resolving DNS."""
+    last_err: Optional[OSError] = None
+    for ip_addr in targets:
+        try:
+            return socket.create_connection((ip_addr, port), timeout, source_address)
+        except OSError as exc:
+            last_err = exc
+    if last_err is not None:
+        raise last_err
+    raise OSError("No validated public IP addresses available for connection.")
+
+
+class _PinnedHTTPConnection(http.client.HTTPConnection):
+    """HTTPConnection that connects directly to pre-validated IPs to prevent DNS rebinding."""
+
+    def __init__(
+        self,
+        host,
+        port=None,
+        timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+        source_address=None,
+        pinned_ip=None,
+        pinned_ips=None,
+    ):
+        super().__init__(host, port=port, timeout=timeout, source_address=source_address)
+        if pinned_ips:
+            self._pinned_ips = [str(ip) for ip in pinned_ips if ip]
+        elif pinned_ip:
+            self._pinned_ips = [str(pinned_ip)]
+        else:
+            self._pinned_ips = [self.host]
+
+    def connect(self):
+        self.sock = _connect_validated_ips(
+            self._pinned_ips, self.port, self.timeout, self.source_address
+        )
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection that connects to pre-validated IPs while keeping TLS SNI/hostname verification."""
+
+    def __init__(
+        self,
+        host,
+        port=None,
+        timeout=socket._GLOBAL_DEFAULT_TIMEOUT,
+        source_address=None,
+        context=None,
+        pinned_ip=None,
+        pinned_ips=None,
+    ):
+        super().__init__(host, port=port, timeout=timeout, source_address=source_address, context=context)
+        if pinned_ips:
+            self._pinned_ips = [str(ip) for ip in pinned_ips if ip]
+        elif pinned_ip:
+            self._pinned_ips = [str(pinned_ip)]
+        else:
+            self._pinned_ips = [self.host]
+
+    def connect(self):
+        raw_sock = _connect_validated_ips(
+            self._pinned_ips, self.port, self.timeout, self.source_address
+        )
+        try:
+            self.sock = self._context.wrap_socket(raw_sock, server_hostname=self.host)
+        except Exception:
+            try:
+                raw_sock.close()
+            except OSError:
+                pass
+            raise
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        _, validated_ips = resolve_and_validate_public_http_url(req.full_url)
+        return self.do_open(
+            lambda host, **kw: _PinnedHTTPConnection(host, pinned_ips=validated_ips, **kw),
+            req,
+        )
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        _, validated_ips = resolve_and_validate_public_http_url(req.full_url)
+        ctx = self._context or ssl.create_default_context()
+        return self.do_open(
+            lambda host, **kw: _PinnedHTTPSConnection(host, context=ctx, pinned_ips=validated_ips, **kw),
+            req,
+        )
+
+
+class _BoundedRedirectFP:
+    """Wraps an HTTP response object so HTTPRedirectHandler never drains an unbounded body."""
+
+    def __init__(self, fp, max_bytes: int = 4096):
+        self._fp = fp
+        self._max_bytes = max_bytes
+
+    def read(self, amt: int = -1):
+        limit = self._max_bytes if amt is None or amt < 0 else min(amt, self._max_bytes)
+        return self._fp.read(limit)
+
+    def close(self):
+        return self._fp.close()
+
+    def __getattr__(self, name: str):
+        return getattr(self._fp, name)
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-validates every HTTP redirect destination against SSRF rules with bounded body drain."""
+
+    max_redirections = 5
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        bounded = _BoundedRedirectFP(fp, max_bytes=4096)
+        return super().http_error_302(req, bounded, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_public_http_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def build_safe_url_opener() -> urllib.request.OpenerDirector:
+    """Build a direct urllib opener with proxy disabled, IP pinning, and SSRF-safe redirects."""
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _PinnedHTTPHandler(),
+        _PinnedHTTPSHandler(),
+        _SafeRedirectHandler(),
+    )
 
 # Curated corpus of real-world historical engineering incidents, post-mortems,
 # developer communications, and high-stress dialogue logs.
@@ -232,15 +432,17 @@ class RealWorldWebFeeder:
 
     @staticmethod
     def scrape_website_texts(url: str, max_paragraphs: int = 10) -> List[Dict[str, Any]]:
-        """Scrapes clean text paragraphs from any arbitrary website URL provided and infers baseline affect."""
+        """Scrapes clean text paragraphs from a validated public HTTP(S) URL and infers baseline affect."""
         samples = []
         try:
+            safe_url = validate_public_http_url(url)
+            opener = build_safe_url_opener()
             req = urllib.request.Request(
-                url,
+                safe_url,
                 headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
             )
-            with urllib.request.urlopen(req, timeout=8) as response:
-                html = response.read().decode("utf-8", errors="ignore")
+            with opener.open(req, timeout=8) as response:
+                html = response.read(MAX_SCRAPE_BYTES).decode("utf-8", errors="ignore")
             
             soup = BeautifulSoup(html, "html.parser")
             for s in soup(["script", "style", "nav", "footer", "header", "aside"]):

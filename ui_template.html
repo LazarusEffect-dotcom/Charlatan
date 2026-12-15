@@ -351,6 +351,10 @@
             <span class="text-slate-300">Scraped Web URLs</span>
           </label>
           <label class="inline-flex items-center space-x-1.5 cursor-pointer">
+            <input type="checkbox" id="src-custom" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
+            <span class="text-slate-300">Custom User Samples</span>
+          </label>
+          <label class="inline-flex items-center space-x-1.5 cursor-pointer">
             <input type="checkbox" id="src-feedback" checked class="rounded bg-dark-950 border-dark-700 text-brand-500 focus:ring-0">
             <span class="text-slate-300">Active User Corrections</span>
           </label>
@@ -395,26 +399,26 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-dark-800 pb-3 mb-3">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs font-bold text-white flex items-center space-x-1.5">
-              <span>⚡</span> <span>Affective ANN v2.0 Architecture</span>
+              <span>⚡</span> <span>Affective ANN v3.0 Transformer Architecture</span>
             </span>
-            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 border border-brand-500/30">1.74M PARAMETERS</span>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 border border-brand-500/30">1.49M PARAMETERS</span>
             <span id="model-device-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">DEVICE: CPU</span>
             <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">SEPARATE VALIDATION SPLIT</span>
           </div>
-          <span class="text-[11px] text-slate-400 font-mono">Vocab: 8,192 | Embed: 128 | 2-Layer BiGRU (128/dir) | Sem Dim: 256</span>
+          <span class="text-[11px] text-slate-400 font-mono">Vocab: 8,192 | Embed: 128 | 2-Layer Transformer (4 Heads) | Sem Dim: 256</span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-xs font-mono">
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
             <span class="text-[9px] text-slate-400 block uppercase">Total Params</span>
-            <span id="param-total" class="text-xs sm:text-sm font-bold text-brand-400">1,743,957</span>
+            <span id="param-total" class="text-xs sm:text-sm font-bold text-brand-400">1,489,749</span>
           </div>
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
             <span class="text-[9px] text-slate-400 block uppercase">Trainable</span>
-            <span id="param-trainable" class="text-xs sm:text-sm font-bold text-emerald-400">1,743,957</span>
+            <span id="param-trainable" class="text-xs sm:text-sm font-bold text-emerald-400">1,489,749</span>
           </div>
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
             <span class="text-[9px] text-slate-400 block uppercase">Encoder</span>
-            <span id="param-encoder" class="text-xs sm:text-sm font-bold text-indigo-400">1,625,985</span>
+            <span id="param-encoder" class="text-xs sm:text-sm font-bold text-indigo-400">1,371,777</span>
           </div>
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
             <span class="text-[9px] text-slate-400 block uppercase">Emotion Head (7)</span>
@@ -431,45 +435,51 @@
         </div>
       </div>
 
-      <!-- 3B Quantized GRU Language Model & Quantization Controls -->
+      <!-- Causal Transformer Language Model & ANN Quantization Controls -->
       <div class="bg-dark-900 border border-dark-800 rounded-xl p-4 shadow-xl">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-dark-800 pb-3 mb-3">
           <div class="flex flex-wrap items-center gap-2">
             <span class="text-xs font-bold text-white flex items-center space-x-1.5">
-              <span>🧊</span> <span>3B Quantized GRU Language Model</span>
+              <span>🧊</span> <span>Causal Transformer Language Model (RoPE · GQA · SwiGLU · LoRA)</span>
             </span>
-            <span id="gru3b-params-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 border border-brand-500/30">3,085,508,608 PARAMS</span>
-            <span id="gru3b-status-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-dark-700">UNLOADED</span>
+            <span id="transformer-params-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 border border-brand-500/30">SWEET_SPOT (~65.9M)</span>
+            <span id="transformer-status-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-dark-700">UNLOADED</span>
             <span id="ann-quant-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">ANN: FP32</span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
             <button onclick="setAnnQuantization('4bit')" class="px-2 py-1 bg-dark-950 hover:bg-dark-800 text-emerald-300 border border-emerald-500/30 rounded">ANN INT4</button>
             <button onclick="setAnnQuantization('8bit')" class="px-2 py-1 bg-dark-950 hover:bg-dark-800 text-cyan-300 border border-cyan-500/30 rounded">ANN INT8</button>
             <button onclick="setAnnQuantization('fp32')" class="px-2 py-1 bg-dark-950 hover:bg-dark-800 text-slate-300 border border-dark-700 rounded">ANN FP32</button>
-            <button onclick="init3BModel(4)" id="btn-load-3b-int4" class="px-2.5 py-1 bg-brand-600 hover:bg-brand-500 text-white rounded font-semibold">Load 3B INT4</button>
-            <button onclick="unload3BModel()" class="px-2 py-1 bg-dark-950 hover:bg-rose-950 text-rose-300 border border-rose-500/30 rounded">Unload 3B</button>
+            <select id="transformer-studio-preset" onchange="previewTransformerPresetSpec(this.value)" class="bg-dark-950 border border-dark-700 rounded px-2 py-1 text-slate-200">
+              <option value="tiny">tiny (~4.2M)</option>
+              <option value="small">small (~28.3M)</option>
+              <option value="sweet_spot" selected>sweet_spot (~65.9M)</option>
+              <option value="large">large (~101.9M)</option>
+            </select>
+            <button onclick="initTransformerModel()" id="btn-load-transformer" class="px-2.5 py-1 bg-brand-600 hover:bg-brand-500 text-white rounded font-semibold">Load Transformer</button>
+            <button onclick="unloadTransformerModel()" class="px-2 py-1 bg-dark-950 hover:bg-rose-950 text-rose-300 border border-rose-500/30 rounded">Unload</button>
           </div>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs font-mono">
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
             <span class="text-[9px] text-slate-400 block uppercase">Parameters</span>
-            <span id="gru3b-total-params" class="text-xs font-bold text-brand-400">3,085,508,608</span>
+            <span id="transformer-total-params" class="text-xs font-bold text-brand-400">65,886,733</span>
           </div>
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
             <span class="text-[9px] text-slate-400 block uppercase">Vocabulary</span>
-            <span id="gru3b-vocab" class="text-xs font-bold text-emerald-400">32,500</span>
+            <span id="transformer-vocab" class="text-xs font-bold text-emerald-400">16,384</span>
           </div>
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
-            <span class="text-[9px] text-slate-400 block uppercase">Dimensions</span>
-            <span id="gru3b-dims" class="text-xs font-bold text-indigo-400">4,096</span>
+            <span class="text-[9px] text-slate-400 block uppercase">Hidden Dim</span>
+            <span id="transformer-dims" class="text-xs font-bold text-indigo-400">640</span>
           </div>
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
-            <span class="text-[9px] text-slate-400 block uppercase">GRU Layers</span>
-            <span id="gru3b-layers" class="text-xs font-bold text-amber-400">28</span>
+            <span class="text-[9px] text-slate-400 block uppercase">Layers</span>
+            <span id="transformer-layers" class="text-xs font-bold text-amber-400">12</span>
           </div>
           <div class="bg-dark-950 p-2 rounded-lg border border-dark-800">
-            <span class="text-[9px] text-slate-400 block uppercase">INT4 Footprint</span>
-            <span id="gru3b-mem" class="text-xs font-bold text-cyan-400">~1.52 GiB</span>
+            <span class="text-[9px] text-slate-400 block uppercase">FP16 Footprint</span>
+            <span id="transformer-mem" class="text-xs font-bold text-cyan-400">~125.67 MB</span>
           </div>
         </div>
       </div>
@@ -778,24 +788,30 @@
               <label class="block text-slate-400 mb-1 font-medium">Generation Backend:</label>
               <select id="llm-backend-select" onchange="toggleBackendFields()" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200">
                 <option value="builtin">Built-in Affective Neural Generator (Offline, High Performance)</option>
-                <option value="gru_3b">Local Quantized 3B GRU Language Model (INT4/INT8)</option>
+                <option value="local_transformer">Local Causal Transformer Language Model (with optional LoRA)</option>
                 <option value="ollama">Local Ollama LLM (e.g. Llama-3, Mistral, Phi-3)</option>
                 <option value="openai">OpenAI-Compatible API (OpenAI, Gemini, Groq, LM Studio)</option>
               </select>
             </div>
 
-            <!-- Quantized 3B GRU Fields -->
-            <div id="gru3b-fields" class="space-y-3 hidden">
+            <!-- Local Causal Transformer Fields -->
+            <div id="transformer-fields" class="space-y-3 hidden">
               <div>
-                <label class="block text-slate-400 mb-1 font-medium">3B Checkpoint Path (optional):</label>
-                <input type="text" id="gru3b-ckpt-path" placeholder="trying_agi_3b.int4.pt" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+                <label class="block text-slate-400 mb-1 font-medium">Transformer Preset:</label>
+                <select id="transformer-preset" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+                  <option value="tiny">tiny (~4.2M params)</option>
+                  <option value="small">small (~28.3M params)</option>
+                  <option value="sweet_spot" selected>sweet_spot (~65.9M params)</option>
+                  <option value="large">large (~101.9M params)</option>
+                </select>
               </div>
               <div>
-                <label class="block text-slate-400 mb-1 font-medium">Quantization Bit-Width:</label>
-                <select id="gru3b-bits" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
-                  <option value="4">4-bit INT4 (~1.52 GiB)</option>
-                  <option value="8">8-bit INT8 (~2.87 GiB)</option>
-                </select>
+                <label class="block text-slate-400 mb-1 font-medium">Transformer Checkpoint Path (inside workspace, optional):</label>
+                <input type="text" id="transformer-ckpt-path" placeholder="checkpoints_transformer/base_pretrained.pt" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
+              </div>
+              <div>
+                <label class="block text-slate-400 mb-1 font-medium">LoRA Adapter Path (inside workspace, optional):</label>
+                <input type="text" id="transformer-lora-path" placeholder="lora_output/lora_adapter.pt" class="w-full bg-dark-950 border border-dark-700 rounded-lg p-2 text-slate-200 font-mono">
               </div>
             </div>
 
@@ -996,6 +1012,7 @@ Loading prompt preview...
     // Universal API resolution: dynamically binds to current server origin or fallback to port 8000
     const isFileProtocol = window.location.protocol === 'file:';
     let API_BASE = isFileProtocol ? 'http://127.0.0.1:8000' : window.location.origin;
+    const isStaticDemoMode = window.location.hostname.endsWith('github.io');
     let isBackendConnected = false;
 
     function getWsUrl(path) {
@@ -1024,6 +1041,10 @@ Loading prompt preview...
     let currentIncident = null;
     let currentIncidentEventIndex = 0;
     let lastChartUpdateTime = 0;
+    let datasetSamplesLoaded = false;
+    let incidentsLoaded = false;
+    let llmConfigLoaded = false;
+    let lastSamplePreviewKey = '';
 
     // Initialization
     window.addEventListener('DOMContentLoaded', () => {
@@ -1051,9 +1072,15 @@ Loading prompt preview...
             if (text) text.innerText = 'ONLINE (' + (isFileProtocol ? '127.0.0.1:8000' : window.location.host) + ')';
             initWebSockets();
             loadDatasetStatistics();
-            loadDatasetSamples();
-            loadIncidentCatalog();
-            loadLLMConfig();
+            if (!datasetSamplesLoaded) {
+              loadDatasetSamples().then(ok => { if (ok) datasetSamplesLoaded = true; });
+            }
+            if (!incidentsLoaded) {
+              loadIncidentCatalog().then(ok => { if (ok) incidentsLoaded = true; });
+            }
+            if (!llmConfigLoaded) {
+              loadLLMConfig().then(ok => { if (ok) llmConfigLoaded = true; });
+            }
           }
           return;
         }
@@ -1329,7 +1356,7 @@ Loading prompt preview...
     function simulateClientSideTurn(text) {
       clientSimStep++;
       const low = text.toLowerCase();
-      let emo = 'CALM_EQUILIBRIUM', conf = 88.5;
+      let emo = 'CALM_EQUILIBRIUM', conf = 0.885;
       if (low.includes('p0') || low.includes('outage') || low.includes('crisis') || low.includes('panic') || low.includes('broken')) {
         emo = 'CRISIS_PANIC';
         clientSimState.Cortisol = Math.min(1.2, clientSimState.Cortisol + 0.35);
@@ -1369,14 +1396,16 @@ Loading prompt preview...
       }
 
       return {
+        step: clientSimStep,
         turn_id: clientSimStep,
         user_message: text,
         response_text: respText,
         detected_emotion: emo,
-        emotion_confidence: conf,
+        confidence: conf,
+        effective_drives: { R: Number(clientSimState.Dopamine.toFixed(2)), T: Number(clientSimState.Adrenaline.toFixed(2)) },
         affective_stance: telem.cognitive_steering.affective_stance,
         cognitive_steering: telem.cognitive_steering,
-        state_shift_summary: `Cortisol: ${clientSimState.Cortisol.toFixed(2)} | Dopamine: ${clientSimState.Dopamine.toFixed(2)}`,
+        dominant_shift: `Cortisol: ${clientSimState.Cortisol.toFixed(2)} | Dopamine: ${clientSimState.Dopamine.toFixed(2)}`,
         safety_audit: { status: 'CLEAN' }
       };
     }
@@ -1406,8 +1435,40 @@ Loading prompt preview...
           setChatLoading(false);
           return;
         }
+        if (!isStaticDemoMode) {
+          let errDetail = `Backend error (HTTP ${resp.status})`;
+          try {
+            const errBody = await resp.json();
+            if (errBody && (errBody.detail || errBody.message)) {
+              errDetail = String(errBody.detail || errBody.message);
+            }
+          } catch (_) {}
+          appendAgentMessage({
+            detected_emotion: 'SYSTEM_ERROR',
+            confidence: 1.0,
+            dominant_shift: 'Backend Request Error',
+            cognitive_steering: { affective_stance: 'PROTECTIVE_GUARD', effective_temperature: 0.0, empathy_warmth: 0.5, urgency_directness: 0.8 },
+            effective_drives: { R: 0, T: 0 },
+            safety_audit: { status: 'ERROR' },
+            response_text: `Request failed: ${errDetail}`
+          });
+          setChatLoading(false);
+          return;
+        }
       } catch (err) {
-        // Fallback to client simulation
+        if (!isStaticDemoMode) {
+          appendAgentMessage({
+            detected_emotion: 'CONNECTION_ERROR',
+            confidence: 1.0,
+            dominant_shift: 'Backend Unreachable',
+            cognitive_steering: { affective_stance: 'PROTECTIVE_GUARD', effective_temperature: 0.0, empathy_warmth: 0.5, urgency_directness: 0.8 },
+            effective_drives: { R: 0, T: 0 },
+            safety_audit: { status: 'OFFLINE' },
+            response_text: `Unable to reach the local backend (${err.message || 'network error'}). Ensure \`python run_ui.py\` is running.`
+          });
+          setChatLoading(false);
+          return;
+        }
       }
 
       const sim = simulateClientSideTurn(text);
@@ -1443,12 +1504,19 @@ Loading prompt preview...
       const container = document.getElementById('chat-messages');
       const msgDiv = document.createElement('div');
       msgDiv.className = 'flex items-start space-x-3 text-sm';
-      
-      const emo = res.detected_emotion || 'CALM_EQUILIBRIUM';
-      const conf = ((res.confidence || 0.8) * 100).toFixed(0);
-      const shift = res.dominant_shift || 'Stabilized';
-      const stance = res.cognitive_steering?.affective_stance || 'ANALYTICAL_GROUNDING';
-      const turnId = res.step || Date.now();
+
+      const emo = String(res.detected_emotion || 'CALM_EQUILIBRIUM');
+      const confNum = Number(res.confidence ?? res.emotion_confidence ?? 0.8);
+      const conf = (Number.isFinite(confNum) ? confNum * 100 : 80).toFixed(0);
+      const shift = String(res.dominant_shift || res.state_shift_summary || 'Stabilized');
+      const stance = String(res.cognitive_steering?.affective_stance || 'ANALYTICAL_GROUNDING');
+      const turnId = res.step || res.turn_id || Date.now();
+      const driveR = Number(res.effective_drives?.R ?? res.effective_drives?.reward ?? 0);
+      const driveT = Number(res.effective_drives?.T ?? res.effective_drives?.threat ?? 0);
+      const tempStr = Number(res.cognitive_steering?.effective_temperature ?? 0.7).toFixed(2);
+      const empStr = Number(res.cognitive_steering?.empathy_warmth ?? 0.5).toFixed(2);
+      const urgStr = Number(res.cognitive_steering?.urgency_directness ?? 0.5).toFixed(2);
+      const auditStatus = String(res.safety_audit?.status || 'CLEAN');
 
       msgDiv.innerHTML = `
         <div class="w-8 h-8 rounded-lg bg-brand-600 flex-shrink-0 flex items-center justify-center text-white font-bold text-sm shadow">
@@ -1460,14 +1528,14 @@ Loading prompt preview...
           <div class="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-dark-800">
             <div class="flex items-center space-x-1.5">
               <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-brand-500/10 text-brand-300 border border-brand-500/20">
-                [${emo}] ${conf}%
+                [${escapeHTML(emo)}] ${escapeHTML(conf)}%
               </span>
               <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-dark-700 text-slate-300">
-                ${stance}
+                ${escapeHTML(stance)}
               </span>
             </div>
             <span class="text-[10px] text-slate-400 font-mono italic">
-              >> ${shift} <<
+              &gt;&gt; ${escapeHTML(shift)} &lt;&lt;
             </span>
           </div>
 
@@ -1478,15 +1546,15 @@ Loading prompt preview...
           <div class="pt-2 border-t border-dark-800 flex items-center justify-between text-xs text-slate-400">
             <!-- Feedback -->
             <div class="flex items-center space-x-2">
-              <button onclick="submitFeedback(${turnId}, '${escapeAttr(res.user_message)}', '${escapeAttr(res.response_text)}', '${emo}', true)" class="hover:text-emerald-400 transition-colors p-1" title="Thumbs Up (Reward)">
+              <button type="button" class="btn-fb-up hover:text-emerald-400 transition-colors p-1" title="Thumbs Up (Reward)">
                 👍
               </button>
-              <button onclick="submitFeedback(${turnId}, '${escapeAttr(res.user_message)}', '${escapeAttr(res.response_text)}', '${emo}', false)" class="hover:text-rose-400 transition-colors p-1" title="Thumbs Down (Penalty)">
+              <button type="button" class="btn-fb-down hover:text-rose-400 transition-colors p-1" title="Thumbs Down (Penalty)">
                 👎
               </button>
 
               <!-- Emotion Correction Dropdown -->
-              <select onchange="submitCorrection(${turnId}, '${escapeAttr(res.user_message)}', '${escapeAttr(res.response_text)}', '${emo}', this.value)" class="bg-dark-950 border border-dark-700 rounded text-[10px] px-1.5 py-0.5 text-slate-300">
+              <select class="sel-fb-correct bg-dark-950 border border-dark-700 rounded text-[10px] px-1.5 py-0.5 text-slate-300">
                 <option value="">Correct Emotion...</option>
                 <option value="JOY_TRIUMPH">JOY_TRIUMPH</option>
                 <option value="CRISIS_PANIC">CRISIS_PANIC</option>
@@ -1499,7 +1567,7 @@ Loading prompt preview...
             </div>
 
             <!-- Expand telemetry toggle -->
-            <button onclick="toggleMsgTelemetry(this)" class="text-[11px] hover:text-slate-200 flex items-center space-x-1">
+            <button type="button" class="btn-toggle-telemetry text-[11px] hover:text-slate-200 flex items-center space-x-1">
               <span>Telemetry</span>
               <span>▼</span>
             </button>
@@ -1507,13 +1575,26 @@ Loading prompt preview...
 
           <!-- Hidden Telemetry Drawer Content -->
           <div class="msg-telemetry hidden text-[11px] font-mono bg-dark-950 p-2.5 rounded border border-dark-700 space-y-1 text-slate-300">
-            <div>Drives: R=${res.effective_drives?.reward?.toFixed(2) || '0.00'}, T=${res.effective_drives?.threat?.toFixed(2) || '0.00'}</div>
-            <div>Temp: ${res.cognitive_steering?.effective_temperature?.toFixed(2)} | Empathy: ${res.cognitive_steering?.empathy_warmth?.toFixed(2)} | Urgency: ${res.cognitive_steering?.urgency_directness?.toFixed(2)}</div>
-            <div class="text-[10px] text-slate-500">NSFW Audit: ${res.safety_audit?.status || 'CLEAN'}</div>
+            <div>Drives: R=${driveR.toFixed(2)}, T=${driveT.toFixed(2)}</div>
+            <div>Temp: ${tempStr} | Empathy: ${empStr} | Urgency: ${urgStr}</div>
+            <div class="text-[10px] text-slate-500">NSFW Audit: ${escapeHTML(auditStatus)}</div>
           </div>
 
         </div>
       `;
+
+      // Bind handlers via DOM listeners instead of inline JS string interpolation (prevents XSS / SyntaxError)
+      const userMsgStr = String(res.user_message || '');
+      const botRespStr = String(res.response_text || '');
+      const upBtn = msgDiv.querySelector('.btn-fb-up');
+      const downBtn = msgDiv.querySelector('.btn-fb-down');
+      const corrSel = msgDiv.querySelector('.sel-fb-correct');
+      const toggleBtn = msgDiv.querySelector('.btn-toggle-telemetry');
+      if (upBtn) upBtn.addEventListener('click', () => submitFeedback(turnId, userMsgStr, botRespStr, emo, true));
+      if (downBtn) downBtn.addEventListener('click', () => submitFeedback(turnId, userMsgStr, botRespStr, emo, false));
+      if (corrSel) corrSel.addEventListener('change', (ev) => submitCorrection(turnId, userMsgStr, botRespStr, emo, ev.target.value));
+      if (toggleBtn) toggleBtn.addEventListener('click', () => toggleMsgTelemetry(toggleBtn));
+
       container.appendChild(msgDiv);
       container.scrollTop = container.scrollHeight;
     }
@@ -1644,6 +1725,7 @@ Loading prompt preview...
       if (document.getElementById('src-interactions').checked) sources.push('interactions');
       if (document.getElementById('src-hn').checked) sources.push('hacker_news');
       if (document.getElementById('src-scraped').checked) sources.push('scraped_web');
+      if (document.getElementById('src-custom') && document.getElementById('src-custom').checked) sources.push('custom');
       if (document.getElementById('src-feedback').checked) sources.push('feedback');
       if (document.getElementById('src-streaming') && document.getElementById('src-streaming').checked) sources.push('online_streaming');
       const includeProcedural = document.getElementById('src-procedural').checked;
@@ -1773,16 +1855,20 @@ Loading prompt preview...
           if (banner) banner.classList.remove('hidden');
         }
 
-        // Add to sample preview
+        // Add to sample preview (deduplicated per step + sample text)
         if (s.current_sample_preview) {
-          const streamDiv = document.getElementById('train-sample-stream');
-          if (streamDiv) {
-            const entry = document.createElement('div');
-            entry.className = 'border-l-2 border-brand-500 pl-2 text-[11px] text-slate-300';
-            entry.innerText = `Step ${s.step}: ${s.current_sample_preview}`;
-            streamDiv.prepend(entry);
-            while (streamDiv.children.length > 25) {
-              streamDiv.removeChild(streamDiv.lastChild);
+          const previewKey = `${s.step}:${s.current_sample_preview}`;
+          if (previewKey !== lastSamplePreviewKey) {
+            lastSamplePreviewKey = previewKey;
+            const streamDiv = document.getElementById('train-sample-stream');
+            if (streamDiv) {
+              const entry = document.createElement('div');
+              entry.className = 'border-l-2 border-brand-500 pl-2 text-[11px] text-slate-300';
+              entry.innerText = `Step ${s.step}: ${s.current_sample_preview}`;
+              streamDiv.prepend(entry);
+              while (streamDiv.children.length > 25) {
+                streamDiv.removeChild(streamDiv.lastChild);
+              }
             }
           }
         }
@@ -1843,6 +1929,37 @@ Loading prompt preview...
       }
     }
 
+    function renderTransformerSpecCards(spec, labelOverride = null) {
+      if (!spec) return;
+      const pBadge = document.getElementById('transformer-params-badge');
+      const pEl = document.getElementById('transformer-total-params');
+      const vEl = document.getElementById('transformer-vocab');
+      const dEl = document.getElementById('transformer-dims');
+      const lEl = document.getElementById('transformer-layers');
+      const mEl = document.getElementById('transformer-mem');
+      const total = Number(spec.total_parameters || 0);
+      const label = labelOverride || String(spec.preset || 'sweet_spot').toUpperCase();
+      const memFp16 = spec.estimated_fp16_mb !== undefined ? spec.estimated_fp16_mb : spec.memory_fp16_mb;
+      if (pBadge) pBadge.innerText = `${label} (${total.toLocaleString()} PARAMS)`;
+      if (pEl) pEl.innerText = total.toLocaleString();
+      if (vEl) vEl.innerText = Number(spec.vocab_size || 0).toLocaleString();
+      if (dEl) dEl.innerText = Number(spec.dimensions || spec.hidden_dim || 0).toLocaleString();
+      if (lEl) lEl.innerText = String(spec.num_layers || 0);
+      if (mEl && memFp16 !== undefined) mEl.innerText = `~${memFp16} MB`;
+    }
+
+    async function previewTransformerPresetSpec(preset) {
+      try {
+        const resp = await fetch(`${API_BASE}/api/model/transformer/spec?preset=${encodeURIComponent(preset)}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (data.spec) renderTransformerSpecCards(data.spec);
+        if (data.runtime) updateTransformerRuntimeBadge(data.runtime);
+      } catch (e) {
+        console.warn('previewTransformerPresetSpec non-fatal error:', e);
+      }
+    }
+
     async function loadModelArchitecture() {
       try {
         const resp = await fetch(`${API_BASE}/api/training/model_architecture`);
@@ -1859,32 +1976,35 @@ Loading prompt preview...
               annBadge.innerText = 'ANN: FP32';
             }
           }
-          if (data.gru_3b_spec) {
-            const s = data.gru_3b_spec;
-            const pEl = document.getElementById('gru3b-total-params');
-            const vEl = document.getElementById('gru3b-vocab');
-            const dEl = document.getElementById('gru3b-dims');
-            const lEl = document.getElementById('gru3b-layers');
-            const mEl = document.getElementById('gru3b-mem');
-            if (pEl) pEl.innerText = s.total_parameters.toLocaleString();
-            if (vEl) vEl.innerText = s.vocab_size.toLocaleString();
-            if (dEl) dEl.innerText = s.dimensions.toLocaleString();
-            if (lEl) lEl.innerText = String(s.num_layers);
-            if (mEl) mEl.innerText = `~${s.estimated_int4_gb} GiB`;
+          const runtime = data.transformer_lm_status;
+          if (runtime && runtime.loaded && runtime.parameter_counts) {
+            const modeLabel = runtime.is_trained_checkpoint ? 'CHECKPOINT' : 'IN-MEMORY DEMO';
+            renderTransformerSpecCards(runtime.parameter_counts, modeLabel);
+          } else {
+            const selectedPreset = document.getElementById('transformer-studio-preset')?.value || 'sweet_spot';
+            if (selectedPreset !== 'sweet_spot') {
+              await previewTransformerPresetSpec(selectedPreset);
+            } else if (data.transformer_lm_spec) {
+              renderTransformerSpecCards(data.transformer_lm_spec);
+            }
           }
-          update3BRuntimeBadge(data.gru_3b_status);
+          updateTransformerRuntimeBadge(runtime);
         }
       } catch (e) {
         console.warn('loadModelArchitecture non-fatal error:', e);
       }
     }
 
-    function update3BRuntimeBadge(runtime) {
-      const badge = document.getElementById('gru3b-status-badge');
+    function updateTransformerRuntimeBadge(runtime) {
+      const badge = document.getElementById('transformer-status-badge');
       if (!badge) return;
       if (runtime && runtime.loaded) {
-        badge.innerText = `LOADED (${runtime.quantize_bits || 'FP32'}-BIT | ${runtime.actual_memory_mb} MB)`;
-        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        const loraTag = runtime.is_lora_enabled ? ' + LoRA' : '';
+        const trainedTag = runtime.is_trained_checkpoint ? '' : ' · UNTRAINED';
+        badge.innerText = `LOADED (${runtime.num_layers}L / ${runtime.dimensions}D${loraTag}${trainedTag} | ${runtime.memory_fp16_mb} MB FP16)`;
+        badge.className = runtime.is_trained_checkpoint
+          ? 'text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+          : 'text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30';
       } else {
         badge.innerText = 'UNLOADED';
         badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-dark-700';
@@ -1906,32 +2026,41 @@ Loading prompt preview...
       }
     }
 
-    async function init3BModel(bits) {
-      const btn = document.getElementById('btn-load-3b-int4');
+    async function initTransformerModel() {
+      const btn = document.getElementById('btn-load-transformer');
+      const preset = document.getElementById('transformer-studio-preset')?.value || 'sweet_spot';
+      const checkpoint_path = document.getElementById('transformer-ckpt-path')?.value.trim() || '';
+      const lora_path = document.getElementById('transformer-lora-path')?.value.trim() || '';
       if (btn) btn.disabled = true;
       try {
-        const resp = await fetch(`${API_BASE}/api/model/3b/initialize`, {
+        const payload = { preset, use_configured_paths: true };
+        if (checkpoint_path) payload.checkpoint_path = checkpoint_path;
+        if (lora_path) payload.lora_path = lora_path;
+        const resp = await fetch(`${API_BASE}/api/model/transformer/initialize`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ quantize_bits: bits, vocab_size: 32500, dimensions: 4096, num_layers: 28 })
+          body: JSON.stringify(payload)
         });
         const data = await resp.json();
-        if (!resp.ok) throw new Error(data.detail || '3B initialization failed');
-        update3BRuntimeBadge(data.runtime);
+        if (!resp.ok) throw new Error(data.detail || 'Transformer initialization failed');
+        updateTransformerRuntimeBadge(data.runtime);
+        await loadModelArchitecture();
       } catch (e) {
-        alert('3B initialization error: ' + e.message);
+        alert('Transformer initialization error: ' + e.message);
       } finally {
         if (btn) btn.disabled = false;
       }
     }
 
-    async function unload3BModel() {
+    async function unloadTransformerModel() {
       try {
-        const resp = await fetch(`${API_BASE}/api/model/3b/unload`, { method: 'POST' });
+        const resp = await fetch(`${API_BASE}/api/model/transformer/unload`, { method: 'POST' });
         const data = await resp.json();
-        update3BRuntimeBadge(data.runtime);
+        if (!resp.ok) throw new Error(data.detail || 'Transformer unload failed');
+        updateTransformerRuntimeBadge(data.runtime);
+        await loadModelArchitecture();
       } catch (e) {
-        alert('3B unload error: ' + e.message);
+        alert('Transformer unload error: ' + e.message);
       }
     }
 
@@ -1977,18 +2106,21 @@ Loading prompt preview...
           body: JSON.stringify({ source_type: type, path, subset, limit: 5 })
         });
         const d = await resp.json();
+        if (!resp.ok) {
+          throw new Error(d.detail || `HTTP ${resp.status}`);
+        }
         if (!d.samples || d.samples.length === 0) {
           pBox.innerHTML = '<span class="text-rose-400">No samples could be streamed. Check dataset path.</span>';
           return;
         }
         pBox.innerHTML = d.samples.map(s => `
           <div class="border-l-2 border-brand-500 pl-2">
-            <span class="text-amber-300 font-bold">[${s.emotion}]</span>
-            <span class="text-slate-300">${s.text}</span>
+            <span class="text-amber-300 font-bold">[${escapeHTML(String(s.emotion || 'UNKNOWN'))}]</span>
+            <span class="text-slate-300">${escapeHTML(String(s.text || ''))}</span>
           </div>
         `).join('');
       } catch (err) {
-        pBox.innerHTML = `<span class="text-rose-400">Stream preview error: ${err.message}</span>`;
+        pBox.innerHTML = `<span class="text-rose-400">Stream preview error: ${escapeHTML(err.message || String(err))}</span>`;
       }
     }
 
@@ -2022,6 +2154,9 @@ Loading prompt preview...
           body: JSON.stringify({ source_type: type, path, subset, count })
         });
         const d = await resp.json();
+        if (!resp.ok) {
+          throw new Error(d.detail || `HTTP ${resp.status}`);
+        }
         btn.disabled = false;
         btn.innerText = `Stream ${count} to RAM`;
         
@@ -2201,11 +2336,12 @@ Loading prompt preview...
       try {
         const url = source ? `${API_BASE}/api/datasets/samples?source=${encodeURIComponent(source)}&limit=60` : `${API_BASE}/api/datasets/samples?limit=60`;
         const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         
         if (!data.samples || data.samples.length === 0) {
           tbody.innerHTML = '<tr><td colspan="5" class="p-3 text-center text-slate-500">No samples found for this category.</td></tr>';
-          return;
+          return true;
         }
 
         tbody.innerHTML = data.samples.map(s => {
@@ -2217,17 +2353,19 @@ Loading prompt preview...
           return `
             <tr class="hover:bg-dark-850 transition-colors">
               <td class="p-2.5 whitespace-nowrap">
-                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badgeClass}">${emo}</span>
+                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${badgeClass}">${escapeHTML(emo)}</span>
               </td>
-              <td class="p-2.5 text-slate-200 max-w-md truncate" title="${escapeAttr(s.text)}">${escapeHTML(s.text)}</td>
+              <td class="p-2.5 text-slate-200 max-w-md truncate" title="${escapeHTML(s.text)}">${escapeHTML(s.text)}</td>
               <td class="p-2.5 text-rose-300 font-mono">${(s.threat || 0).toFixed(2)}</td>
               <td class="p-2.5 text-emerald-300 font-mono">${(s.reward || 0).toFixed(2)}</td>
               <td class="p-2.5 text-slate-400 truncate max-w-xs">${escapeHTML(s.source || 'Curated')}</td>
             </tr>
           `;
         }).join('');
+        return true;
       } catch (e) {
-        tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-rose-400">Error loading samples: ${e.message}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-rose-400">Error loading samples: ${escapeHTML(e.message || String(e))}</td></tr>`;
+        return false;
       }
     }
 
@@ -2247,11 +2385,14 @@ Loading prompt preview...
           body: JSON.stringify({ url, max_paragraphs: 12 })
         });
         const res = await resp.json();
-        status.innerHTML = `<span class="text-emerald-400">✓ Ingested ${res.scraped_count} paragraphs from website!</span>`;
+        if (!resp.ok) {
+          throw new Error(res.detail || `HTTP ${resp.status}`);
+        }
+        status.innerHTML = `<span class="text-emerald-400">✓ Ingested ${Number(res.scraped_count || 0)} paragraphs from website!</span>`;
         loadDatasetStatistics();
         loadDatasetSamples();
       } catch (err) {
-        status.innerHTML = `<span class="text-rose-400">Error: ${err.message}</span>`;
+        status.innerHTML = `<span class="text-rose-400">Error: ${escapeHTML(err.message || String(err))}</span>`;
       } finally {
         btn.disabled = false;
       }
@@ -2272,11 +2413,14 @@ Loading prompt preview...
           body: JSON.stringify({ limit })
         });
         const res = await resp.json();
-        status.innerHTML = `<span class="text-emerald-400">✓ Fetched ${res.fetched_count} live stories!</span>`;
+        if (!resp.ok) {
+          throw new Error(res.detail || `HTTP ${resp.status}`);
+        }
+        status.innerHTML = `<span class="text-emerald-400">✓ Fetched ${Number(res.fetched_count || 0)} live stories!</span>`;
         loadDatasetStatistics();
         loadDatasetSamples();
       } catch (err) {
-        status.innerHTML = `<span class="text-rose-400">Error: ${err.message}</span>`;
+        status.innerHTML = `<span class="text-rose-400">Error: ${escapeHTML(err.message || String(err))}</span>`;
       } finally {
         btn.disabled = false;
       }
@@ -2298,11 +2442,15 @@ Loading prompt preview...
       const reward = parseFloat(document.getElementById('modal-sample-reward').value);
 
       try {
-        await fetch(`${API_BASE}/api/datasets/add_sample`, {
+        const resp = await fetch(`${API_BASE}/api/datasets/add_sample`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text, emotion, threat, reward, source: 'User Added' })
         });
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || `HTTP ${resp.status}`);
+        }
         closeAddSampleModal();
         document.getElementById('modal-sample-text').value = '';
         loadDatasetStatistics();
@@ -2320,11 +2468,14 @@ Loading prompt preview...
     async function loadIncidentCatalog() {
       try {
         const resp = await fetch(`${API_BASE}/api/incidents`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         allIncidents = data.incidents || [];
         loadSelectedIncident();
+        return true;
       } catch (e) {
         console.error('Incident fetch error:', e);
+        return false;
       }
     }
 
@@ -2343,9 +2494,9 @@ Loading prompt preview...
       listDiv.innerHTML = currentIncident.events.map((ev, idx) => `
         <div id="inc-ev-${idx}" class="p-3 rounded-lg border border-dark-800 bg-dark-850/60 transition-all text-xs">
           <div class="flex items-center justify-between mb-1">
-            <span class="font-mono font-bold text-slate-300">${ev.time}</span>
+            <span class="font-mono font-bold text-slate-300">${escapeHTML(String(ev.time || ''))}</span>
             <span class="text-[10px] px-1.5 py-0.5 rounded ${ev.severity > 0.6 ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'} font-mono">
-              Severity: ${(ev.severity * 100).toFixed(0)}%
+              Severity: ${(Number(ev.severity || 0) * 100).toFixed(0)}%
             </span>
           </div>
           <p class="text-slate-300">${escapeHTML(ev.text)}</p>
@@ -2354,7 +2505,7 @@ Loading prompt preview...
 
       document.getElementById('incident-reaction-container').innerHTML = `
         <div class="text-slate-400 italic text-xs">
-          Ready to step through "${currentIncident.name}". Click 'Step Next Event ▶' to process the first phase.
+          Ready to step through "${escapeHTML(String(currentIncident.name || ''))}". Click 'Step Next Event ▶' to process the first phase.
         </div>
       `;
     }
@@ -2392,7 +2543,6 @@ Loading prompt preview...
 
       if (!res) {
         res = simulateClientSideTurn(`[${currentIncident.name}] ${ev.text}`);
-        res.dominant_shift = res.state_shift_summary || 'Receptor shifts nominal';
       }
 
       reactContainer.innerHTML = `
@@ -2400,13 +2550,13 @@ Loading prompt preview...
           <div class="flex items-center justify-between border-b border-dark-800 pb-2">
             <span class="text-xs font-bold text-brand-400">[Event ${currentIncidentEventIndex + 1} of ${currentIncident.events.length}]</span>
             <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300">
-              ${res.detected_emotion} (${res.confidence ? (res.confidence * 100).toFixed(0) : 95}%)
+              ${escapeHTML(String(res.detected_emotion || 'UNKNOWN'))} (${res.confidence ? (res.confidence * 100).toFixed(0) : 95}%)
             </span>
           </div>
 
           <div class="bg-dark-950 p-2.5 rounded-lg border border-dark-700/60 font-mono text-[11px] space-y-1">
-            <div class="text-slate-400">Shift: <span class="text-amber-400 font-semibold">${res.dominant_shift}</span></div>
-            <div class="text-slate-400">Stance: <span class="text-brand-400 font-semibold">${res.cognitive_steering?.affective_stance}</span> (T=${res.cognitive_steering?.effective_temperature?.toFixed(2)})</div>
+            <div class="text-slate-400">Shift: <span class="text-amber-400 font-semibold">${escapeHTML(String(res.dominant_shift || ''))}</span></div>
+            <div class="text-slate-400">Stance: <span class="text-brand-400 font-semibold">${escapeHTML(String(res.cognitive_steering?.affective_stance || ''))}</span> (T=${Number(res.cognitive_steering?.effective_temperature ?? 0.7).toFixed(2)})</div>
           </div>
 
           <div class="text-slate-200 whitespace-pre-wrap leading-relaxed text-xs">
@@ -2424,6 +2574,7 @@ Loading prompt preview...
     async function loadLLMConfig() {
       try {
         const resp = await fetch(`${API_BASE}/api/llm/config`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
         const cfg = data.config || {};
 
@@ -2432,17 +2583,29 @@ Loading prompt preview...
         document.getElementById('ollama-model').value = cfg.ollama_model || 'llama3:latest';
         document.getElementById('openai-url').value = cfg.openai_base_url || 'https://api.openai.com/v1';
         document.getElementById('openai-model').value = cfg.openai_model || 'gpt-4o-mini';
-        if (document.getElementById('gru3b-ckpt-path')) {
-          document.getElementById('gru3b-ckpt-path').value = cfg.gru_checkpoint_path || '';
+        const keyInput = document.getElementById('openai-key');
+        if (keyInput) {
+          keyInput.value = '';
+          keyInput.placeholder = cfg.openai_api_key_configured
+            ? `Configured (${cfg.openai_api_key_masked || '***'}) — leave blank to keep`
+            : 'sk-...';
         }
-        if (document.getElementById('gru3b-bits')) {
-          document.getElementById('gru3b-bits').value = String(cfg.gru_quantize_bits || 4);
+        if (document.getElementById('transformer-preset')) {
+          document.getElementById('transformer-preset').value = cfg.transformer_preset || 'sweet_spot';
         }
-        
+        if (document.getElementById('transformer-ckpt-path')) {
+          document.getElementById('transformer-ckpt-path').value = cfg.transformer_checkpoint_path || '';
+        }
+        if (document.getElementById('transformer-lora-path')) {
+          document.getElementById('transformer-lora-path').value = cfg.transformer_lora_path || '';
+        }
+
         document.getElementById('system-prompt-preview').innerText = data.preview_system_prompt || '';
         toggleBackendFields();
+        return true;
       } catch (e) {
         console.error('LLM config load error:', e);
+        return false;
       }
     }
 
@@ -2450,36 +2613,46 @@ Loading prompt preview...
       const b = document.getElementById('llm-backend-select').value;
       document.getElementById('ollama-fields').classList.toggle('hidden', b !== 'ollama');
       document.getElementById('openai-fields').classList.toggle('hidden', b !== 'openai');
-      const g3 = document.getElementById('gru3b-fields');
-      if (g3) g3.classList.toggle('hidden', b !== 'gru_3b');
+      const tf = document.getElementById('transformer-fields');
+      if (tf) tf.classList.toggle('hidden', b !== 'local_transformer');
     }
 
     async function handleSaveLLMConfig(e) {
       e.preventDefault();
       const backend = document.getElementById('llm-backend-select').value;
-      const ollama_url = document.getElementById('ollama-url').value;
-      const ollama_model = document.getElementById('ollama-model').value;
-      const openai_base_url = document.getElementById('openai-url').value;
-      const openai_api_key = document.getElementById('openai-key').value;
-      const openai_model = document.getElementById('openai-model').value;
-      const gru_checkpoint_path = document.getElementById('gru3b-ckpt-path')?.value || '';
-      const gru_quantize_bits = parseInt(document.getElementById('gru3b-bits')?.value || '4', 10);
+      const ollama_url = document.getElementById('ollama-url').value.trim();
+      const ollama_model = document.getElementById('ollama-model').value.trim();
+      const openai_base_url = document.getElementById('openai-url').value.trim();
+      const openai_api_key = document.getElementById('openai-key').value.trim();
+      const openai_model = document.getElementById('openai-model').value.trim();
+      const transformer_preset = document.getElementById('transformer-preset')?.value || 'sweet_spot';
+      const transformer_checkpoint_path = document.getElementById('transformer-ckpt-path')?.value.trim() || '';
+      const transformer_lora_path = document.getElementById('transformer-lora-path')?.value.trim() || '';
+
+      const payload = {
+        backend,
+        ollama_url,
+        ollama_model,
+        openai_base_url,
+        openai_model,
+        transformer_preset,
+        transformer_checkpoint_path,
+        transformer_lora_path,
+      };
+      if (openai_api_key) {
+        payload.openai_api_key = openai_api_key;
+      }
 
       try {
-        await fetch(`${API_BASE}/api/llm/config`, {
+        const resp = await fetch(`${API_BASE}/api/llm/config`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            backend,
-            ollama_url,
-            ollama_model,
-            openai_base_url,
-            openai_api_key,
-            openai_model,
-            gru_checkpoint_path,
-            gru_quantize_bits
-          })
+          body: JSON.stringify(payload)
         });
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || `HTTP ${resp.status}`);
+        }
         document.getElementById('llm-save-status').innerText = '✓ Saved & Applied!';
         setTimeout(() => document.getElementById('llm-save-status').innerText = '', 2500);
         loadLLMConfig();
